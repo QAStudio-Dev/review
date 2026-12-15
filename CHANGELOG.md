@@ -1,3 +1,64 @@
 # Changelog
 
+## v0.1.0 - 2026-12-15
+
+## Upgrade
+
+Consumer repositories pin **commit SHAs** (not floating branches). Update your caller workflow to:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@3ed5bd20795936375a9fbc213d57dc1fbce48147
+```
+
+Action steps inside the reusable workflow are pinned to `a20a43504cc6ba4451c20fb0021f1e6f842ac1a2`.
+
+Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub Actions) to hear about the next pin bump.
+
+## Changes since previous release
+
+- Resume releases when pins are already current and fix merge diffs.
+- Harden release cutting against missing tags and non-main runs.
+- Address review feedback on pin refresh automation.
+- Automate pin refresh and GitHub Releases on main.
+- Add merge confidence risk and readiness to advisory reviews.
+- Raise default per-request agent timeout to 30 minutes.
+- Add per-PR memory and incremental re-review on new commits.
+- Pin reusable workflow for personality dogfood.
+- Pin action SHA for warmer review presentation.
+- Document Actions setting required to open learnings PRs
+- Fix presentation test assertion for unverified paths
+- Fix unplaced path escaping inside markdown code spans
+- Fix github test types for inline comment bodies
+- Warm up review and progress comment presentation
+- Enable learnings dogfood and pin reusable workflow
+- Pin action SHA for learnings and progress release
+- Make dist allowlist pragmas part of the build
+- Add opt-in repo learnings and granular PR review progress
+- Default per-request timeout to 20 minutes.
+- Raise default agent timeout to 600s for grok-4.7.
+- Default Grok Build model to grok-4.7.
+- Dogfood PR review on this repo with GROK_BUILD_API_KEY.
+- Pin example caller workflow to the updated reusable workflow.
+- Pin reusable workflow action uses to the grok adapter ops SHA.
+- Improve grok adapter timeouts, failure logs, and publish gate.
+- Stop passing systemPrompt to the Grok Build SDK.
+- Clarify that Grok workflow example needs post-release pins.
+- Fix dist to match clean build after Grok Build rename.
+- Rename Cursor adapter branding to Grok Build.
+- Address review feedback on Svelte fixtures and framework notes
+- Add CodeRabbit configuration for this repository
+- Position the product as an open-source CodeRabbit-style reviewer
+- Fix committed dist to match clean build output
+- Teach the reviewer common Svelte 5 agent pitfalls
+- Document Cursor-first setup, privacy, custom adapters and the pinned release checklist
+- Pin all reviewer jobs to the tested Composer-compatible bundle
+- Exercise the bundled reviewer offline and add sanitized contributor evaluations
+- Support Composer responses with local schema checks and preserve bundled dependency notices
+- Add Cursor-first caller with automatic same-repo reviews and manual SHA dispatch
+- Pin the reusable review workflow to a bundled action with least-privilege jobs
+- Bundle the revision-gated action with separate review and GitHub publishing modes
+- Connect isolated Cursor and Claude Code runtimes and compatible Chat Completions endpoints
+- Define QA Studio Review contract, bounded diff batches and offline replay CLI
+- Initialize project
+
 Release notes for the GitHub Action and reusable workflow. Consumer repos pin commit SHAs; each GitHub Release lists the exact caller pin to copy. npm package versions are tracked separately until `@qastudio-dev/review` is published.
