@@ -38,13 +38,13 @@ jobs:
       report: ${{ steps.review.outputs.report }}
     steps:
       - name: Install pinned agent runtime
-        uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
+        uses: qastudio-dev/review@908abd82af33ef3e06da03a9e2d971ef1b784d70
         with:
           mode: install
           adapter: ${{ inputs.adapter }}
       - name: Analyze approved diff
         id: review
-        uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
+        uses: qastudio-dev/review@908abd82af33ef3e06da03a9e2d971ef1b784d70
         with:
           mode: analyze
           adapter: ${{ inputs.adapter }}
@@ -66,7 +66,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Revalidate and post advisory review
-        uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
+        uses: qastudio-dev/review@908abd82af33ef3e06da03a9e2d971ef1b784d70
         with:
           mode: publish
           token: ${{ github.token }}
