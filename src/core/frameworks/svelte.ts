@@ -37,14 +37,13 @@ export function pathsFromDiff(diff: string): string[] {
  * Injected only when the patch touches matching paths. Correctness only.
  */
 export const svelteGuidance = [
-  "Svelte 5: mutate or replace lists via $state (or owner-published replacements). Mutating plain load/$derived objects does not update the UI.",
+  "Svelte 5: mutating plain load/$derived objects does not update the UI; use $state or owner-published replacements for mutable lists.",
   "Svelte 5: avoid $effect that clears loading in finally and re-enters itself; one automatic fetch per key, then Retry.",
-  "Svelte 5: after invalidateAll(), reset local pagination/cache markers on keyed children so page one is fetched again.",
+  "Svelte 5: after invalidateAll(), if keyed children keep pagination/cache markers that leave displayed rows stale, reset those markers or refetch.",
   "Client fetches: guard with a request generation or ownership token so stale search/modal responses cannot overwrite newer UI.",
-  "Pagination: every page change (including Previous to page 1) must fetch that page's rows; do not skip fetches when page === 1.",
+  "Pagination: if Previous/Next can show the wrong rows because fetches are skipped, fetch (or restore a valid cache) for the selected page.",
   "Svelte lists: use stable #each keys; never key editable/bindable lists by array index.",
   "SvelteKit load: throw error(status, …) or redirect(); never return { status, error } as page data.",
-  "New code: runes ($state/$derived/$effect/$props) and $app/state; do not introduce export let, on:click, or $app/stores.",
   "Hand-rolled modals: role=dialog, aria-modal, labelled title, and Escape to close.",
 ].join(" ");
 

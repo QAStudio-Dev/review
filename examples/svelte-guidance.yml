@@ -6,8 +6,8 @@
 
 ignore: []
 guidance: |
-  Prefer runes over legacy Svelte 4 APIs in new code.
+  Prefer runes and $app/state over export let, on:click, and $app/stores in new code.
   Guard client fetches with a request generation so stale responses cannot win.
-  After invalidateAll, reset local pagination on keyed list children.
+  After invalidateAll, if keyed list children show stale rows, reset their pagination markers.
 minSeverity: medium
 maxComments: 5

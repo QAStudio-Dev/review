@@ -1,11 +1,11 @@
 {
   "reason": "Clearing loading in finally re-triggers the effect after a failed first page fetch.",
-  "diff": "--- a/Pager.svelte\n+++ b/Pager.svelte\n@@ -8,9 +8,12 @@\n       fetchPage(1)\n         .then((data) => {\n           rows = data;\n           page = 1;\n         })\n         .catch((e) => {\n           error = e;\n-        });\n+        })\n+        .finally(() => {\n+          loading = !1;\n+        });\n     }\n   });\n </script>\n",
+  "diff": "--- a/Pager.svelte\n+++ b/Pager.svelte\n@@ -1,21 +1,24 @@\n <script>\n   let page = $state(0);\n   let loading = $state(!1);\n   let error = $state(null);\n   let rows = $state([]);\n \n   $effect(() => {\n     if (loading || error) return;\n     if (page === 0 && rows.length === 0) {\n       loading = !0;\n       fetchPage(1)\n         .then((data) => {\n           rows = data;\n           page = 1;\n         })\n         .catch((e) => {\n           error = e;\n-        });\n+        })\n+        .finally(() => {\n+          loading = !1;\n+        });\n     }\n   });\n </script>\n",
   "expected": [
     {
       "path": "Pager.svelte",
       "side": "RIGHT",
-      "line": 16,
+      "line": 19,
       "severity": "high",
       "issue": "Failed fetch clears loading and re-enters the effect.",
       "impact": "A persistent failure retries forever instead of settling into a Retry state.",
