@@ -1,0 +1,40 @@
+{
+  "name": "@qastudio-dev/review",
+  "version": "0.1.0",
+  "description": "Open-source pull request review. Your agent. Your keys.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "qa-review": "dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "evals/cases"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "review": "tsx src/cli.ts",
+    "eval": "tsx evals/run.ts"
+  },
+  "dependencies": {
+    "parse-diff": "0.14.0",
+    "picomatch": "4.0.7",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cursor/sdk": "1.6.0",
+    "@types/node": "26.6.12",
+    "@types/picomatch": "4.0.3",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "typescript": "7.0.2"
+  }
+}
