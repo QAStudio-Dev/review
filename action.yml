@@ -10,8 +10,8 @@ inputs:
   token:
     description: GitHub token with permissions for this step
   adapter:
-    description: cursor, claude-code or openai-compatible
-    default: cursor
+    description: grok, claude-code or openai-compatible
+    default: grok
   model:
     description: Model ID supported by the chosen agent
   review_api_key:

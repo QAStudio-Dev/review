@@ -6,23 +6,27 @@ An open-source CodeRabbit-style PR reviewer you run yourself: your coding agent,
 
 > **Release candidate:** the examples target `qastudio-dev/review` on GitHub. The pinned commits must be available there before other repositories can call the workflow. For a different location or a squashed import, [update the pins](docs/release.md). The local CLI works from this checkout.
 
-## Start with Cursor
+## Start with Grok Build
 
-1. In the repository you want reviewed, open **Settings → Secrets and variables → Actions**. Add a repository secret named `CURSOR_API_KEY` with a [Cursor SDK user or service account key](https://cursor.com/docs/sdk/typescript).
-2. Copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Cursor model. Commit the workflow to the default branch.
+1. Create a [Grok Build API key](https://docs.grok.com/build/agents-window/security/api-keys):
+   - Open the [Grok Dashboard → API Keys](https://grok.com/dashboard) page.
+   - Prefer a **personal** fine-grained key for a solo setup, or an Enterprise **service account** key for shared CI (Team settings → API Keys → Service Accounts).
+   - Create the key (**New API Key** / **Create API key**). For personal keys, include permission to sign in to the Grok Build CLI and SDK (run agents). Copy the secret once — it is not shown again.
+   - In the repository you want reviewed, open **Settings → Secrets and variables → Actions**. Add a repository secret named `GROK_BUILD_API_KEY` with that value.
+2. Copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Grok Build model ID your account supports. Commit the workflow to the default branch.
 3. Open a non-draft PR from a branch in the same repository. Under **Actions → PR review**, check analysis and publishing. Results appear in the PR conversation and on changed lines.
 
 The example's provider settings are:
 
 ```yaml
 with:
-  adapter: cursor
+  adapter: grok
   model: composer-2.5
 secrets:
-  review_api_key: ${{ secrets.CURSOR_API_KEY }}
+  review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
 ```
 
-The SDK runs on the runner with built-in tools, MCP and subagents disabled. Cursor hosts inference; no open editor or Bugbot installation is needed. Model usage and GitHub runner time can incur charges. Only enable automatic reviews where branch writers are trusted. Read [the trust model](SECURITY.md) before enabling secrets.
+The [Grok Build TypeScript SDK](https://docs.grok.com/build/agents-window/sdk/typescript) runs on the runner with built-in tools, MCP and subagents disabled. The published npm package is still `@cursor/sdk`; this action uses the `grok` adapter and `GROK_BUILD_API_KEY`, and passes the secret through the SDK `apiKey` option. Grok Build hosts inference; no open editor or Bugbot installation is needed. Model usage and GitHub runner time can incur charges. Only enable automatic reviews where branch writers are trusted. Read [the trust model](SECURITY.md) before enabling secrets.
 
 ## Choose a different agent
 
@@ -92,8 +96,9 @@ node dist/cli.mjs --schema
 For a real review, set the corresponding key in your environment first. Install the chosen agent runtime once per version; the API adapter needs no installation.
 
 ```sh
-node dist/cli.mjs --install cursor
-git diff --cached | node dist/cli.mjs --adapter cursor --model composer-2.5
+export GROK_BUILD_API_KEY=…   # same secret as the Actions workflow
+node dist/cli.mjs --install grok
+git diff --cached | node dist/cli.mjs --adapter grok --model composer-2.5
 ```
 
 Use `--diff patch.diff` to read a file, `--config path/to/rules.yml` to apply local policy explicitly, or `--help` for all options. The package exposes `qa-review` when installed. Local runs never post to GitHub.

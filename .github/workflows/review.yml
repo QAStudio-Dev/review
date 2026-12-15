@@ -4,7 +4,7 @@ on:
     inputs:
       adapter:
         type: string
-        default: cursor
+        default: grok
       model:
         type: string
         required: true

@@ -10,7 +10,7 @@ const timeout = 120000;
 const maxBuffer = 1024 * 1024;
 class AdapterError extends Error {}
 const keyNames = new Map([
-  ["cursor", "CURSOR_API_KEY"],
+  ["grok", "GROK_BUILD_API_KEY"],
   ["claude-code", "ANTHROPIC_API_KEY"],
   ["openai-compatible", "OPENAI_API_KEY"],
 ]);
@@ -27,10 +27,10 @@ export function installRuntime(name: string) {
 }
 
 export function cliSpec(name: string, model: string, text: string) {
-  if (name === "cursor")
+  if (name === "grok")
     return {
       command: process.execPath,
-      args: [join(runtimes, "cursor/agent.mjs")],
+      args: [join(runtimes, "grok/agent.mjs")],
       input: JSON.stringify({ model, prompt: text }),
     };
   return {
@@ -82,7 +82,7 @@ function agent(name: string, model: string, text: string, key: string) {
       );
     }
     const result = JSON.parse(child.stdout);
-    if (name === "cursor") return result;
+    if (name === "grok") return result;
     if (result.is_error) throw Error("Claude Code did not complete.");
     return {
       review: result.structured_output,
@@ -150,7 +150,7 @@ export function createAdapter(
   onUsage?: (tokens: number) => void,
 ): Adapter {
   const keyName = keyNames.get(name);
-  if (!keyName) throw Error("Choose cursor, claude-code or openai-compatible.");
+  if (!keyName) throw Error("Choose grok, claude-code or openai-compatible.");
   const key = apiKey ?? process.env[keyName];
   if (!key?.trim()) throw Error(`No key supplied for ${name}.`);
   if (!model.trim() || model.startsWith("-")) throw Error("Specify a model.");
