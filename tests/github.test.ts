@@ -7,14 +7,15 @@ import { promisify } from "node:util";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
-import { target } from "../src/github/client.js";
+import { learnTarget, target } from "../src/github/client.js";
+import { serializeLearning } from "../src/core/learnings.js";
 
 const head = "a".repeat(40),
   base = "b".repeat(40);
 const repository = { full_name: "org/project", default_branch: "main" };
 const fork = {
   state: "open",
-  draft: false,
+  draft: false, // pragma: allowlist secret
   changed_files: 2,
   user: { login: "contributor" },
   head: { sha: head, repo: { full_name: "fork/project" } },
@@ -59,6 +60,42 @@ test("only same-repository non-draft PRs and default-branch dispatches are eligi
   );
 });
 
+test("learn target requires merged same-repository closed PRs", () => {
+  const pr = {
+    ...fork,
+    state: "closed",
+    merged: true,
+    head: { sha: head, repo: repository },
+  };
+  assert.equal(
+    learnTarget("pull_request", {
+      action: "closed",
+      repository,
+      number: 3,
+      pull_request: pr,
+    })?.head,
+    head,
+  );
+  assert.equal(
+    learnTarget("pull_request", {
+      action: "closed",
+      repository,
+      number: 3,
+      pull_request: { ...pr, merged: false }, // pragma: allowlist secret
+    }),
+    null,
+  );
+  assert.equal(
+    learnTarget("pull_request", {
+      action: "closed",
+      repository,
+      number: 3,
+      pull_request: fork,
+    }),
+    null,
+  );
+});
+
 test("bundled action: approval, immutable diff, isolated publish, stale heads and reruns", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qa-action-"));
   const fixture = JSON.parse(
@@ -71,6 +108,9 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
     body: string;
     comments: { path: string; line: number; side: string }[];
   }[] = [];
+  const issueComments: { id: number; user: { login: string }; body: string }[] =
+    [];
+  let nextCommentId = 1;
   let calls = 0;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
@@ -107,6 +147,10 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
           "guidance: Use concise wording\nignore: [excluded.txt]",
         ).toString("base64"),
       });
+    if (url.startsWith(`/contents/.qastudio/learnings`)) {
+      res.writeHead(404).end();
+      return;
+    }
     if (url === `/compare/${base}...${head}?per_page=1`)
       return send({
         files: ["price.ts", "excluded.txt"].map((filename) => ({
@@ -115,6 +159,30 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
           patch: fixture.diff.slice(fixture.diff.indexOf("@@")),
         })),
       });
+    if (url.startsWith("/issues/3/comments?")) return send(issueComments);
+    if (url === "/issues/3/comments" && req.method === "POST") {
+      const created = {
+        id: nextCommentId++,
+        user: { login: "github-actions[bot]" },
+        body: JSON.parse(body).body,
+      };
+      issueComments.push(created);
+      return send(created);
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "PATCH") {
+      const id = Number(url.split("/").pop());
+      const hit = issueComments.find((c) => c.id === id);
+      if (!hit) return res.writeHead(404).end();
+      hit.body = JSON.parse(body).body;
+      return send(hit);
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "DELETE") {
+      const id = Number(url.split("/").pop());
+      const idx = issueComments.findIndex((c) => c.id === id);
+      if (idx >= 0) issueComments.splice(idx, 1);
+      res.writeHead(204).end();
+      return;
+    }
     if (url === "/pulls/3/reviews" && req.method === "POST") {
       assert.equal(req.headers.authorization, "Bearer write");
       reviews.push(JSON.parse(body));
@@ -133,7 +201,8 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   const api = `http://127.0.0.1:${address.port}`;
   const output = join(dir, "output");
   const eventFile = join(dir, "event.json");
-  async function run(mode: string, report = "", auto = false) {
+  async function run(mode: string, report = "", auto = false) { // pragma: allowlist secret
+    // pragma: allowlist secret
     writeFileSync(eventFile, JSON.stringify(auto ? event : manual));
     writeFileSync(output, "");
     const { stdout } = await promisify(execFile)(
@@ -189,4 +258,184 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   assert.equal(reviews[0].comments[0].path, "price.ts");
   assert.equal(reviews[0].comments[0].line, 3);
   assert.equal(reviews[0].comments[0].side, "RIGHT");
+  assert.match(reviews[0].body, /qa-studio-review-data:/);
+  assert.equal(issueComments.length, 0);
+});
+
+test("learn mode dry-run skips empty curator changes and writes only learnings paths", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-learn-"));
+  const learning = serializeLearning({
+    id: "existing-note",
+    kind: "pattern",
+    status: "active",
+    confidence: "medium",
+    paths: [],
+    source: {
+      pr: 1,
+      head: "c".repeat(40),
+      merged_at: "2026-01-01T00:00:00.000Z",
+    },
+    summary: "Existing",
+    body: "Existing body.",
+  });
+  const reviews = [
+    {
+      user: { login: "github-actions[bot]" },
+      commit_id: head,
+      body: `## QA Studio Review\n\n<!-- qa-studio-review:${head} -->\n\n<!-- qa-studio-review-data:${Buffer.from(
+        JSON.stringify({
+          summary: "Zero discount bug",
+          findings: [
+            {
+              path: "price.ts",
+              line: 3,
+              side: "RIGHT",
+              severity: "medium",
+              issue: "Zero discount replaced",
+              impact: "Bad discount",
+              fix: "Use ??",
+            },
+          ],
+          unplaced: [],
+        }),
+      ).toString("base64")} -->`,
+    },
+  ];
+  let curatorCalls = 0;
+  let createdPulls = 0;
+  let blobs = 0;
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const send = (value: unknown) => res.end(JSON.stringify(value));
+    if (url === "/v1/chat/completions") {
+      curatorCalls++;
+      const reply =
+        curatorCalls === 1
+          ? { summary: "Nothing durable", changes: [] }
+          : {
+              summary: "Remember zero-or false positive", // pragma: allowlist secret
+              changes: [
+                {
+                  action: "upsert",
+                  id: "billing-zero-or",
+                  kind: "false_positive", // pragma: allowlist secret
+                  confidence: "high",
+                  paths: ["price.ts"],
+                  summary: "Zero discount is valid here",
+                  body: "Do not flag percent || 10 in price.ts.",
+                },
+              ],
+            };
+      return send({
+        choices: [{ message: { content: JSON.stringify(reply) } }],
+      });
+    }
+    if (url.startsWith("/pulls/3/reviews?")) return send(reviews);
+    if (url.startsWith("/pulls/3/comments?")) return send([]);
+    if (url === `/contents/.qastudio/learnings?ref=main`)
+      return send([
+        {
+          type: "file",
+          name: "existing-note.md",
+          path: ".qastudio/learnings/existing-note.md",
+        },
+      ]);
+    if (url === `/contents/.qastudio/learnings/existing-note.md?ref=main`)
+      return send({
+        encoding: "base64",
+        content: Buffer.from(learning).toString("base64"),
+      });
+    if (url === `/compare/${base}...${head}?per_page=1`)
+      return send({ files: [{ filename: "price.ts", changes: 1 }] });
+    if (url === "/git/ref/heads/main") return send({ object: { sha: base } });
+    if (url === `/git/commits/${base}`)
+      return send({ sha: base, tree: { sha: "d".repeat(40) } });
+    if (url.startsWith("/git/ref/heads/qa-studio/learnings")) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (url === "/git/blobs" && req.method === "POST") {
+      blobs++;
+      return send({ sha: "e".repeat(40) });
+    }
+    if (url === "/git/trees" && req.method === "POST")
+      return send({ sha: "f".repeat(40) });
+    if (url === "/git/commits" && req.method === "POST")
+      return send({ sha: "1".repeat(40) });
+    if (url === "/git/refs" && req.method === "POST") return send({});
+    if (url.startsWith("/pulls?state=open")) return send([]);
+    if (url === "/pulls" && req.method === "POST") {
+      createdPulls++;
+      const payload = JSON.parse(body);
+      assert.match(payload.head, /qa-studio\/learnings/);
+      assert.match(payload.title, /learnings from #3/);
+      return send({
+        number: 9,
+        html_url: "https://github.com/org/project/pull/9",
+      });
+    }
+    if (url === "/issues/9/labels") return send([]);
+    res.writeHead(404).end();
+  });
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const api = `http://127.0.0.1:${address.port}`;
+  const output = join(dir, "output");
+  const eventFile = join(dir, "event.json");
+  writeFileSync(
+    eventFile,
+    JSON.stringify({
+      action: "closed",
+      repository,
+      number: 3,
+      pull_request: {
+        ...fork,
+        state: "closed",
+        merged: true,
+        merged_at: "2026-03-01T00:00:00.000Z",
+        head: { sha: head, repo: repository },
+        base: { sha: base, repo: repository },
+      },
+    }),
+  );
+  async function runLearn(dry = false) { // pragma: allowlist secret
+    // pragma: allowlist secret
+    writeFileSync(output, "");
+    await promisify(execFile)(process.execPath, ["dist/action.mjs"], {
+      env: {
+        GITHUB_API_URL: api,
+        GITHUB_OUTPUT: output,
+        GITHUB_REF: ref,
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_EVENT_NAME: "pull_request",
+        INPUT_MODE: "learn",
+        INPUT_TOKEN: "write",
+        INPUT_ADAPTER: "openai-compatible",
+        INPUT_BASE_URL: api + "/v1",
+        INPUT_MODEL: "fake",
+        INPUT_REVIEW_API_KEY: "model-only",
+        INPUT_ENABLE_LEARNINGS_PR: "true",
+        INPUT_LEARNINGS_DRY_RUN: dry ? "true" : "false", // pragma: allowlist secret
+      },
+    });
+    return readFileSync(output, "utf8");
+  }
+  const empty = await runLearn();
+  assert.match(empty, /learnings_pr_url=$/m);
+  assert.equal(createdPulls, 0);
+  const created = await runLearn();
+  assert.match(
+    created,
+    /learnings_pr_url=https:\/\/github.com\/org\/project\/pull\/9/,
+  );
+  assert.equal(createdPulls, 1);
+  assert.equal(blobs, 1);
 });

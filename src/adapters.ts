@@ -89,7 +89,12 @@ export function installRuntime(name: string) {
   if (result.status !== 0) throw Error(`Unable to install ${name} runtime.`);
 }
 
-export function cliSpec(name: string, model: string, text: string) {
+export function cliSpec(
+  name: string,
+  model: string,
+  text: string,
+  outputSchema: object = schema,
+) {
   if (name === "grok")
     return {
       command: process.execPath,
@@ -112,7 +117,7 @@ export function cliSpec(name: string, model: string, text: string) {
       "--output-format",
       "json",
       "--json-schema",
-      JSON.stringify(schema),
+      JSON.stringify(outputSchema),
     ],
     input: text,
   };
@@ -124,10 +129,11 @@ function agent(
   text: string,
   key: string,
   budgetMs: number,
+  outputSchema: object = schema,
 ) {
   const dir = mkdtempSync(join(tmpdir(), "qa-review-"));
   try {
-    const { command, args, input } = cliSpec(name, model, text);
+    const { command, args, input } = cliSpec(name, model, text, outputSchema);
     const child = spawnSync(command, args, {
       cwd: dir,
       input,
@@ -209,14 +215,13 @@ async function completion(
   };
 }
 
-export function createAdapter(
+function resolveAdapter(
   name: string,
   model: string,
-  base = "",
-  apiKey?: string,
-  onUsage?: (tokens: number) => void,
-  timeoutMs = DEFAULT_AGENT_TIMEOUT_MS,
-): Adapter {
+  base: string,
+  apiKey: string | undefined,
+  timeoutMs: number,
+) {
   const keyName = keyNames.get(name);
   if (!keyName) throw Error("Choose grok, claude-code or openai-compatible.");
   const key = apiKey ?? process.env[keyName];
@@ -225,20 +230,81 @@ export function createAdapter(
   if (base && name !== "openai-compatible")
     throw Error("Base URL only applies to openai-compatible.");
   const budgetMs = parseTimeoutMs(String(timeoutMs), DEFAULT_AGENT_TIMEOUT_MS);
+  return { name, model, base, key, budgetMs };
+}
+
+export function createAdapter(
+  name: string,
+  model: string,
+  base = "",
+  apiKey?: string,
+  onUsage?: (tokens: number) => void,
+  timeoutMs = DEFAULT_AGENT_TIMEOUT_MS,
+): Adapter {
+  const resolved = resolveAdapter(name, model, base, apiKey, timeoutMs);
   return async (request) => {
     try {
       const text = prompt(request);
       const result =
-        name === "openai-compatible"
-          ? await completion(base, model, text, key, budgetMs)
-          : agent(name, model, text, key, budgetMs);
+        resolved.name === "openai-compatible"
+          ? await completion(
+              resolved.base,
+              resolved.model,
+              text,
+              resolved.key,
+              resolved.budgetMs,
+            )
+          : agent(
+              resolved.name,
+              resolved.model,
+              text,
+              resolved.key,
+              resolved.budgetMs,
+            );
       if (Number.isFinite(result.tokens)) onUsage?.(result.tokens);
       return result.review;
     } catch (e) {
       // AdapterError may include a sanitized one-line reason (timeout / stderr).
       // Do not leak prompts, secrets, or raw model payloads.
       if (e instanceof AdapterError) throw e;
-      throw Error(`${name} failed or returned malformed output.`);
+      throw Error(`${resolved.name} failed or returned malformed output.`);
+    }
+  };
+}
+
+/** Run a one-shot JSON completion with an arbitrary schema (e.g. learnings curator). */
+export function createJsonAdapter(
+  name: string,
+  model: string,
+  base = "",
+  apiKey?: string,
+  timeoutMs = DEFAULT_AGENT_TIMEOUT_MS,
+  outputSchema: object = schema,
+): (text: string) => Promise<unknown> {
+  const resolved = resolveAdapter(name, model, base, apiKey, timeoutMs);
+  return async (text) => {
+    try {
+      const result =
+        resolved.name === "openai-compatible"
+          ? await completion(
+              resolved.base,
+              resolved.model,
+              text,
+              resolved.key,
+              resolved.budgetMs,
+            )
+          : agent(
+              resolved.name,
+              resolved.model,
+              text,
+              resolved.key,
+              resolved.budgetMs,
+              outputSchema,
+            );
+      return result.review;
+    } catch (e) {
+      if (e instanceof AdapterError) throw e;
+      throw Error(`${resolved.name} failed or returned malformed output.`);
     }
   };
 }

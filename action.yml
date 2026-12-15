@@ -5,7 +5,7 @@ branding:
   color: blue
 inputs:
   mode:
-    description: install, analyze, publish, prepare or collect
+    description: install, analyze, publish, prepare, collect or learn
     required: true
   token:
     description: GitHub token with permissions for this step
@@ -26,11 +26,22 @@ inputs:
   timeout_ms:
     description: Per-request agent budget in milliseconds (30000–3600000, default 1200000)
     default: "1200000"
+  enable_learnings:
+    description: Load .qastudio/learnings from the PR base into the analyze prompt
+    default: "false" # pragma: allowlist secret
+  enable_learnings_pr:
+    description: Allow mode=learn to open or update a learnings follow-up PR after merge
+    default: "false" # pragma: allowlist secret
+  learnings_dry_run:
+    description: Run the learnings curator without writing a GitHub PR
+    default: "false" # pragma: allowlist secret
 outputs:
   report:
     description: Revision-bound findings for the publish job
   requests:
     description: File of prepared requests for a trusted custom agent
+  learnings_pr_url:
+    description: URL of the learnings follow-up PR, if created or updated
 runs:
   using: node24
   main: dist/action.mjs

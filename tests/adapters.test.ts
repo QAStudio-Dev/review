@@ -21,7 +21,12 @@ import {
 const cases = ["zero-discount", "preserve-zero"].map((name) =>
   JSON.parse(readFileSync(`evals/cases/${name}.json`, "utf8")),
 );
-const request = { version: 1 as const, guidance: "", diff: "patch" };
+const request = {
+  version: 1 as const,
+  guidance: "",
+  learnings: "",
+  diff: "patch",
+};
 
 test("timeout parsing and sanitized agent failure reasons", () => {
   assert.equal(parseTimeoutMs(""), 1200000);

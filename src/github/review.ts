@@ -1,6 +1,8 @@
 import type { Adapter, Finding } from "../core/contract.js";
-import { analyze, validateReport } from "../core/review.js";
+import { analyze, validateReport, type ProgressEvent } from "../core/review.js";
 import type { GitHub } from "./client.js";
+import { reviewDataMarker } from "./client.js";
+import { ProgressHeartbeat } from "./progress.js";
 
 export type Snapshot = NonNullable<Awaited<ReturnType<GitHub["load"]>>>;
 
@@ -10,11 +12,77 @@ export async function review(
   adapter: Adapter,
 ) {
   const { plan, config, head, base } = snapshot;
-  const report = await analyze(plan, config, async (request) => {
-    await client.fresh(base);
-    return adapter(request);
+  await client.upsertProgress({
+    head,
+    phase: "loading",
+    files: plan.coverage.files,
+    skippedHunks: plan.coverage.skippedHunks,
   });
-  return Buffer.from(JSON.stringify({ base, head, report })).toString("base64");
+  let heartbeat: ProgressHeartbeat | undefined;
+  const onProgress = async (event: ProgressEvent) => {
+    heartbeat?.stop();
+    if (event.type === "batch_start") {
+      await client.upsertProgress({
+        head,
+        phase: "batch",
+        index: event.index,
+        total: event.total,
+        files: plan.coverage.files,
+        skippedHunks: plan.coverage.skippedHunks,
+      });
+      heartbeat = new ProgressHeartbeat(async (elapsedMs) => {
+        await client.upsertProgress({
+          head,
+          phase: "batch",
+          index: event.index,
+          total: event.total,
+          elapsedMs,
+          files: plan.coverage.files,
+          skippedHunks: plan.coverage.skippedHunks,
+        });
+      });
+      heartbeat.start();
+      return;
+    }
+    if (event.type === "batch_end") {
+      await client.upsertProgress({
+        head,
+        phase: "batch",
+        index: event.index,
+        total: event.total,
+        files: plan.coverage.files,
+        skippedHunks: plan.coverage.skippedHunks,
+      });
+      return;
+    }
+    await client.upsertProgress({
+      head,
+      phase: "validate",
+      total: event.total,
+      files: plan.coverage.files,
+      skippedHunks: plan.coverage.skippedHunks,
+    });
+  };
+  try {
+    const report = await analyze(
+      plan,
+      config,
+      async (request) => {
+        await client.fresh(base);
+        return adapter(request);
+      },
+      onProgress,
+    );
+    return Buffer.from(JSON.stringify({ base, head, report })).toString(
+      "base64",
+    );
+  } catch (error) {
+    heartbeat?.stop();
+    await client.upsertProgress({ head, phase: "failed" });
+    throw error;
+  } finally {
+    heartbeat?.stop();
+  }
 }
 
 // Model output is plain text. Do not create mentions, task lists or embeds.
@@ -34,6 +102,12 @@ export async function publish(
   encoded: string,
 ) {
   const { plan, config, head, base } = snapshot;
+  await client.upsertProgress({
+    head,
+    phase: "publish",
+    files: plan.coverage.files,
+    skippedHunks: plan.coverage.skippedHunks,
+  });
   const data = JSON.parse(Buffer.from(encoded, "base64").toString());
   if (data.head !== head || data.base !== base)
     throw Error("Stale review report.");
@@ -44,6 +118,13 @@ export async function publish(
     : skippedFiles || skippedHunks
       ? "Partial review"
       : "Advisory review";
+  const payload = Buffer.from(
+    JSON.stringify({
+      summary: report.summary,
+      findings: report.findings,
+      unplaced: report.unplaced,
+    }),
+  ).toString("base64");
   const body = [
     `## QA Studio Review · ${status}`,
     plain(report.summary),
@@ -52,6 +133,7 @@ export async function publish(
       (f) =>
         `**Unverified location:** ${plain(f.path)}:${f.line}\n\n${comment(f)}`,
     ),
+    reviewDataMarker(payload),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -62,4 +144,5 @@ export async function publish(
     body: comment(f),
   }));
   await client.post(base, body.slice(0, 60000), comments);
+  await client.clearProgress();
 }
