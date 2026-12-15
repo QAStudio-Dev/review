@@ -1,0 +1,101 @@
+# QA Studio Review
+
+**Open-source code review. Your agent. Your keys.**
+
+Run a coding agent on pull request diffs in GitHub Actions. Get one advisory review per commit, with inline comments explaining the trigger, impact and suggested fix. No GitHub App, QA Studio account, hosted reviewer service or personal access token.
+
+> **Release candidate:** the examples target `qastudio-dev/review` on GitHub. The pinned commits must be available there before other repositories can call the workflow. For a different location or a squashed import, [update the pins](docs/release.md). The local CLI works from this checkout.
+
+## Start with Cursor
+
+1. In the repository you want reviewed, open **Settings → Secrets and variables → Actions**. Add a repository secret named `CURSOR_API_KEY` with a [Cursor SDK user or service account key](https://cursor.com/docs/sdk/typescript).
+2. Copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Cursor model. Commit the workflow to the default branch.
+3. Open a non-draft PR from a branch in the same repository. Under **Actions → PR review**, check analysis and publishing. Results appear in the PR conversation and on changed lines.
+
+The example's provider settings are:
+
+```yaml
+with:
+  adapter: cursor
+  model: composer-2.5
+secrets:
+  review_api_key: ${{ secrets.CURSOR_API_KEY }}
+```
+
+The SDK runs on the runner with built-in tools, MCP and subagents disabled. Cursor hosts inference; no open editor or Bugbot installation is needed. Model usage and GitHub runner time can incur charges. Only enable automatic reviews where branch writers are trusted. Read [the trust model](SECURITY.md) before enabling secrets.
+
+## Choose a different agent
+
+Replace **only** the `with` and `secrets` sections of the caller job. Use a model ID your account supports. Pass one named secret, not `secrets: inherit`.
+
+**Claude Code** · Pinned, noninteractive CLI with tools disabled:
+
+```yaml
+with:
+  adapter: claude-code
+  model: sonnet
+secrets:
+  review_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+**OpenAI-compatible** · Chat Completions API returning JSON in `choices[0].message.content`:
+
+```yaml
+with:
+  adapter: openai-compatible
+  model: gpt-5-mini
+  base_url: https://api.openai.com/v1
+secrets:
+  review_api_key: ${{ secrets.OPENAI_API_KEY }}
+```
+
+`base_url` defaults to the URL above. For another provider, use its API root including the version, not `/chat/completions`. The runner must be able to reach it. No other provider is tried on failure. To connect another CLI, follow [adding an agent](docs/adding-an-agent.md).
+
+## Forks and reruns
+
+Same-repository PRs run on open, reopen, new commits and ready-for-review. Drafts, Dependabot and forks skip automatic review. For a fork:
+
+1. Inspect the changes. Copy the **full 40-character head commit SHA** from the latest commit in the PR, not the merge commit.
+2. With write access, choose **Actions → PR review → Run workflow** on the default branch. Enter the PR number and lowercase SHA.
+3. A new push needs new approval. If the revision changes during analysis, results are discarded. Rerunning an already reviewed head skips another review.
+
+GitHub's general approval for running a fork workflow is not this approval. Do not enable sending repository secrets to fork workflows.
+
+## Review policy
+
+Optional `.qastudio/review.yml` in the **base revision** of the reviewed repository (values below show defaults):
+
+```yaml
+ignore: []          # e.g. ["docs/**", "**/*.snap"]
+guidance: ""        # e.g. "Check rounding of monetary amounts."
+minSeverity: medium # low | medium | high
+maxComments: 5      # 1–20; highest severity first
+maxInputBytes: 96000 # 1024–500000; numbered diff, excluding instructions
+maxRequests: 4      # 1–10 agent invocations, not a provider billing cap
+```
+
+The reviewer reads GitHub's comparison of the base and head SHAs, not a full working tree. GitHub returns up to 300 changed files. Binaries, missing or incomplete patches, common generated files, dependency directories, lockfiles and a few sensitive filenames are skipped. Each batch holds whole hunks up to 48,000 bytes. Oversized or excess hunks are skipped. The review reports skipped counts and marks incomplete coverage. Unplaceable findings appear in the summary with unverified locations.
+
+The reviewer never approves, requests changes or edits code. A timeout, invalid reply, missing key or GitHub error fails the job instead of reporting a clean review. Leave the check optional in branch protection for advisory use.
+
+## Try it locally
+
+Node 22.13+ on Linux or macOS. From a trusted checkout of this project, use the committed bundle, or rebuild with `npm ci && npm run build`. No installation or credentials are needed for preview:
+
+```sh
+git diff --no-color | node dist/cli.mjs
+node dist/cli.mjs --schema
+```
+
+For a real review, set the corresponding key in your environment first. Install the chosen agent runtime once per version; the API adapter needs no installation.
+
+```sh
+node dist/cli.mjs --install cursor
+git diff --cached | node dist/cli.mjs --adapter cursor --model composer-2.5
+```
+
+Use `--diff patch.diff` to read a file, `--config path/to/rules.yml` to apply local policy explicitly, or `--help` for all options. The package exposes `qa-review` when installed. Local runs never post to GitHub.
+
+## Improve the reviewer
+
+There is no project telemetry or automatic sharing of review feedback. Turn a missed bug or noisy comment into a small, sanitized example and contribute it via PR. See [contributing](CONTRIBUTING.md), [evaluation cases](evals/cases) and the [MIT license](LICENSE). The optional agent runtimes and model services have their own terms.
