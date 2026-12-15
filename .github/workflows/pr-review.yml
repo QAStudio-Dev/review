@@ -40,6 +40,6 @@ jobs:
       enable_learnings_pr: true
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
-      # After this PR merges and pin refresh retargets the reusable workflow SHA,
-      # pass learnings_merge_token: ${{ secrets.PIN_REFRESH_TOKEN }} here.
-      # (Caller cannot pass a secret the pinned reusable workflow does not declare.)
+      # Create learnings PRs as github-actions[bot], squash-merge with a different identity.
+      # PIN_REFRESH_TOKEN needs Contents + Pull requests write (Workflows write still for pin refresh).
+      learnings_merge_token: ${{ secrets.PIN_REFRESH_TOKEN }}

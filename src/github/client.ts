@@ -7,6 +7,7 @@ import {
 } from "../core/learnings.js";
 import { extractReviewData, priorFindingsFromData } from "../core/memory.js";
 import { fromDiff, prepare, type Plan } from "../core/review.js";
+import { describeNetworkFailure } from "../adapters.js";
 import {
   formatProgressBody,
   progressMarker,
@@ -153,11 +154,12 @@ export class GitHub {
   ): Promise<T> {
     const method =
       options.method ?? (options.data !== undefined ? "POST" : "GET");
-    const res = await fetch(
-      path.startsWith("http")
-        ? path
-        : `${this.api}/repos/${this.target.repository}${path}`,
-      {
+    const url = path.startsWith("http")
+      ? path
+      : `${this.api}/repos/${this.target.repository}${path}`;
+    let res: Response;
+    try {
+      res = await fetch(url, {
         method,
         headers: {
           Authorization: `Bearer ${this.token}`,
@@ -171,8 +173,12 @@ export class GitHub {
             : JSON.stringify(options.data),
         redirect: "error",
         signal: AbortSignal.timeout(30000),
-      },
-    );
+      });
+    } catch (error) {
+      throw Error(
+        describeNetworkFailure(error, `GitHub ${method} ${path} network error`),
+      );
+    }
     if (options.optional && res.status === 404) return null as T;
     if (!res.ok)
       throw Error(

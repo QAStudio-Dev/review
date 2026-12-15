@@ -7,6 +7,7 @@ import {
 } from "../core/learnings.js";
 import { extractReviewData } from "../core/memory.js";
 import type { createJsonAdapter } from "../adapters.js";
+import { formatActionError } from "../adapters.js";
 import { GitHub } from "./client.js";
 
 function findingsText(
@@ -42,6 +43,7 @@ export async function learn(
     mergeApi?: string;
   },
 ): Promise<{ url: string; files: Map<string, string | null>; merged?: boolean }> {
+  console.log("Learnings: loading review, comments, and base notes…");
   const review = await client.findReviewForHead();
   if (!review) {
     console.log("No QA Studio review found for this head; skipping learnings.");
@@ -51,17 +53,25 @@ export async function learn(
   const comments = await client.listReviewComments();
   const existing = await client.loadLearnings(options.defaultBranch);
   const paths = await client.comparePaths(options.baseSha, client.target.head);
-  const raw = await options.complete(
-    curatorPrompt({
-      reviewSummary: data?.summary ?? review.body ?? "",
-      findings: findingsText(data, comments),
-      existing,
-      paths,
-      pr: client.target.number,
-      head: client.target.head,
-      mergedAt: options.mergedAt,
-    }),
-  );
+
+  console.log("Learnings: calling curator…");
+  let raw: unknown;
+  try {
+    raw = await options.complete(
+      curatorPrompt({
+        reviewSummary: data?.summary ?? review.body ?? "",
+        findings: findingsText(data, comments),
+        existing,
+        paths,
+        pr: client.target.number,
+        head: client.target.head,
+        mergedAt: options.mergedAt,
+      }),
+    );
+  } catch (error) {
+    throw Error(`Learnings curator failed: ${formatActionError(error)}`);
+  }
+
   const parsed = curatorResponse.safeParse(raw);
   if (!parsed.success) throw Error("Invalid curator response.");
   if (!parsed.data.changes.length) {
@@ -81,6 +91,7 @@ export async function learn(
 
   const branch = client.learningsBranch();
   const title = `chore(review): update QA Studio learnings from #${client.target.number}`;
+  console.log(`Learnings: committing ${files.size} file(s) on ${branch}…`);
   const commit = await client.applyLearningsCommit({
     defaultBranch: options.defaultBranch,
     branch,
@@ -90,6 +101,7 @@ export async function learn(
   if (!commit) return { url: "", files };
 
   const autoMerge = Boolean(options.mergeToken?.trim());
+  console.log("Learnings: opening pull request…");
   const pull = await client.upsertLearningsPull({
     branch: commit.branch,
     defaultBranch: options.defaultBranch,
@@ -109,6 +121,7 @@ export async function learn(
       "<!-- qa-studio-learnings-pr -->",
     ].join("\n"),
   });
+  console.log(`Learnings: opened ${pull.url}`);
 
   let merged = false; // pragma: allowlist secret
   if (autoMerge && options.mergeToken) {
@@ -126,9 +139,7 @@ export async function learn(
       console.log(`Merged learnings PR #${pull.number}.`);
     } catch (error) {
       console.warn(
-        `Opened learnings PR #${pull.number} but auto-merge failed: ${
-          error instanceof Error ? error.message : error
-        }`,
+        `Opened learnings PR #${pull.number} but auto-merge failed: ${formatActionError(error)}`,
       );
     }
   }
