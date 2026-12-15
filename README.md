@@ -87,7 +87,7 @@ Do not flag `percent || 10` when domain docs treat explicit zero as valid.
 Prefer `??` only when the change is unintentional.
 ```
 
-Limits enforced in code: at most 50 files considered, 2 KiB body per file, 8 KiB total injected into the prompt. Invalid files are skipped. Enabling `enable_learnings_pr` needs `contents: write` on the caller job (see [examples/review.yml](examples/review.yml)).
+Limits enforced in code: at most 50 files considered, 2 KiB body per file, 8 KiB total injected into the prompt. Invalid files are skipped. Enabling `enable_learnings_pr` needs `contents: write` on the caller job (see [examples/review.yml](examples/review.yml)) and the repository setting **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests** (off by default on many new repos). Job write permissions alone are not enough for `POST /pulls`.
 
 ## Forks and reruns
 

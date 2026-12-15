@@ -30,15 +30,17 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: qastudio-dev/review/.github/workflows/review.yml@062e09a758abc5eaaa754771dfe9067226b8a5fe
+    uses: qastudio-dev/review/.github/workflows/review.yml@70010a16e6d2c3272b6f85c484dbb16a92506fc3
     with:
       adapter: grok
       model: grok-4.7
       # Per-request budget (ms). Default is 20 minutes; raise for large multi-batch PRs.
       timeout_ms: "1200000"
-      # Opt-in: inject .qastudio/learnings from the PR base into analyze prompts.
-      enable_learnings: false # pragma: allowlist secret
-      # Opt-in: after merge, open/update a learnings PR under .qastudio/learnings/.
-      enable_learnings_pr: false # pragma: allowlist secret
+      # Inject .qastudio/learnings from the PR base into analyze prompts.
+      enable_learnings: true
+      # After merge, open/update a learnings PR under .qastudio/learnings/.
+      # Also enable: Settings → Actions → General → Workflow permissions →
+      # "Allow GitHub Actions to create and approve pull requests".
+      enable_learnings_pr: true
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
