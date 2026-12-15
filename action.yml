@@ -24,8 +24,8 @@ inputs:
   results:
     description: Path to custom agent reply file
   timeout_ms:
-    description: Per-request agent budget in milliseconds (30000–1200000, default 300000)
-    default: "300000"
+    description: Per-request agent budget in milliseconds (30000–1200000, default 600000)
+    default: "600000"
 outputs:
   report:
     description: Revision-bound findings for the publish job

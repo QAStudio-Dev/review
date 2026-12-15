@@ -24,7 +24,7 @@ const cases = ["zero-discount", "preserve-zero"].map((name) =>
 const request = { version: 1 as const, guidance: "", diff: "patch" };
 
 test("timeout parsing and sanitized agent failure reasons", () => {
-  assert.equal(parseTimeoutMs(""), 300000);
+  assert.equal(parseTimeoutMs(""), 600000);
   assert.equal(parseTimeoutMs("450000"), 450000);
   assert.throws(() => parseTimeoutMs("100"), /timeout_ms must be/);
   assert.throws(() => parseTimeoutMs("abc"), /timeout_ms must be/);
