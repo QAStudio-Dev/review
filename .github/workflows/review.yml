@@ -1,0 +1,68 @@
+name: QA Studio Review
+on:
+  workflow_call:
+    inputs:
+      adapter:
+        type: string
+        default: cursor
+      model:
+        type: string
+        required: true
+      base_url:
+        type: string
+        default: ""
+    secrets:
+      review_api_key:
+        required: true
+
+permissions: {}
+jobs:
+  analyze:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       !github.event.pull_request.draft &&
+       github.event.pull_request.user.login != 'dependabot[bot]' &&
+       github.actor != 'dependabot[bot]') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      report: ${{ steps.review.outputs.report }}
+    steps:
+      - name: Install pinned agent runtime
+        uses: qastudio-dev/review@05fc20e7cfb57fef82a557ef1621ad2551ef23ef
+        with:
+          mode: install
+          adapter: ${{ inputs.adapter }}
+      - name: Analyze approved diff
+        id: review
+        uses: qastudio-dev/review@05fc20e7cfb57fef82a557ef1621ad2551ef23ef
+        with:
+          mode: analyze
+          adapter: ${{ inputs.adapter }}
+          model: ${{ inputs.model }}
+          base_url: ${{ inputs.base_url }}
+          review_api_key: ${{ secrets.review_api_key }}
+          token: ${{ github.token }}
+      - name: Record duplicate
+        if: steps.review.outputs.report == ''
+        run: echo 'Already reviewed or ineligible.' >> "$GITHUB_STEP_SUMMARY"
+  publish:
+    needs: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Revalidate and post advisory review
+        uses: qastudio-dev/review@05fc20e7cfb57fef82a557ef1621ad2551ef23ef
+        with:
+          mode: publish
+          token: ${{ github.token }}
+          report: ${{ needs.analyze.outputs.report }}
