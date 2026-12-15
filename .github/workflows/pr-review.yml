@@ -1,7 +1,7 @@
 name: PR review
 on:
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -28,12 +28,14 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
-    uses: qastudio-dev/review/.github/workflows/review.yml@062e09a758abc5eaaa754771dfe9067226b8a5fe
+    uses: qastudio-dev/review/.github/workflows/review.yml@70010a16e6d2c3272b6f85c484dbb16a92506fc3
     with:
       adapter: grok
       model: grok-4.7
       timeout_ms: "1200000"
+      enable_learnings: true
+      enable_learnings_pr: true
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
