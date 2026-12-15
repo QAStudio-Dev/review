@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_REPO_SLUG, repoSlug } from "./refresh-pins.mjs";
 
 const CHANGELOG_PATH = "CHANGELOG.md";
 const PACKAGE_PATH = "package.json";
@@ -58,6 +59,7 @@ export function buildReleaseNotes({
   actionSha,
   workflowSha,
   changes,
+  slug = DEFAULT_REPO_SLUG,
 }) {
   const lines = [
     `## Upgrade`,
@@ -65,12 +67,12 @@ export function buildReleaseNotes({
     `Consumer repositories pin **commit SHAs** (not floating branches). Update your caller workflow to:`,
     ``,
     "```yaml",
-    `uses: qastudio-dev/review/.github/workflows/review.yml@${workflowSha}`,
+    `uses: ${slug}/.github/workflows/review.yml@${workflowSha}`,
     "```",
     ``,
     `Action steps inside the reusable workflow are pinned to \`${actionSha}\`.`,
     ``,
-    `Watch **Releases** on [QAStudio-Dev/review](https://github.com/QAStudio-Dev/review/releases) (or enable Dependabot/Renovate for GitHub Actions) to hear about the next pin bump.`,
+    `Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub Actions) to hear about the next pin bump.`,
     ``,
     `## Changes since previous release`,
     ``,
@@ -106,6 +108,15 @@ function gh(root, args) {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+}
+
+function releaseExists(root, tag) {
+  try {
+    gh(root, ["release", "view", tag, "--json", "id"]);
+    return true;
+  } catch {
+    return !1;
+  }
 }
 
 function listTags(root) {
@@ -156,6 +167,22 @@ function parseArgs(argv) {
   return args;
 }
 
+function createGithubRelease(root, { tag, workflowSha, notes }) {
+  const notesFile = path.join(root, ".git", "release-notes.md");
+  fs.writeFileSync(notesFile, notes);
+  gh(root, [
+    "release",
+    "create",
+    tag,
+    "--title",
+    `QA Studio Review ${tag}`,
+    "--notes-file",
+    notesFile,
+    "--target",
+    workflowSha,
+  ]);
+}
+
 /**
  * @param {{ root: string, actionSha: string, workflowSha: string, publish?: boolean }} opts
  */
@@ -163,6 +190,7 @@ export function cutRelease(opts) {
   const root = opts.root;
   const actionSha = opts.actionSha;
   const workflowSha = opts.workflowSha;
+  const slug = repoSlug(process.env, root);
   if (
     !/^[a-f0-9]{40}$/.test(actionSha) ||
     !/^[a-f0-9]{40}$/.test(workflowSha)
@@ -180,29 +208,47 @@ export function cutRelease(opts) {
   ])
     .split("\n")
     .filter(Boolean);
-  if (tagsAtTarget.length) {
-    const existing = parseVersion(tagsAtTarget[0]);
-    return {
-      skipped: true,
-      reason: `workflowSha already tagged as ${tagsAtTarget.join(", ")}`,
-      tag: tagsAtTarget[0],
-      version: existing
-        ? formatVersion(existing)
-        : tagsAtTarget[0].replace(/^v/, ""),
-      actionSha,
-      workflowSha,
-    };
-  }
+
   const packageVersion = JSON.parse(
     fs.readFileSync(path.join(root, PACKAGE_PATH), "utf8"),
   ).version;
-  const version = nextReleaseVersion({ tags, packageVersion });
-  const tag = `v${version}`;
-  if (tags.includes(tag)) {
-    return { skipped: true, reason: `tag ${tag} already exists`, tag, version };
+  let version = nextReleaseVersion({ tags, packageVersion });
+  let tag = `v${version}`;
+  let resumeExistingTag = !1;
+
+  if (tagsAtTarget.length) {
+    const existingTag = tagsAtTarget[0];
+    if (releaseExists(root, existingTag)) {
+      const existing = parseVersion(existingTag);
+      return {
+        skipped: true,
+        reason: `workflowSha already released as ${tagsAtTarget.join(", ")}`,
+        tag: existingTag,
+        version: existing
+          ? formatVersion(existing)
+          : existingTag.replace(/^v/, ""),
+        actionSha,
+        workflowSha,
+      };
+    }
+    // Tag exists without a GitHub Release — resume create.
+    tag = existingTag;
+    const parsed = parseVersion(existingTag);
+    version = parsed ? formatVersion(parsed) : existingTag.replace(/^v/, "");
+    resumeExistingTag = true;
+  } else if (tags.includes(tag)) {
+    if (releaseExists(root, tag)) {
+      return {
+        skipped: true,
+        reason: `tag ${tag} already exists`,
+        tag,
+        version,
+      };
+    }
+    resumeExistingTag = true;
   }
 
-  const previous = tags[0] ?? "";
+  const previous = tags.find((name) => name !== tag) ?? "";
   const changes = commitsSince(root, previous, workflowSha);
   const date = new Date().toISOString().slice(0, 10);
   const notes = buildReleaseNotes({
@@ -210,6 +256,7 @@ export function cutRelease(opts) {
     actionSha,
     workflowSha,
     changes,
+    slug,
   });
 
   const changelogPath = path.join(root, CHANGELOG_PATH);
@@ -233,18 +280,19 @@ export function cutRelease(opts) {
       notes,
       changelogWritten: true,
       published: !1,
+      resumeExistingTag,
     };
   }
 
-  // Keep CHANGELOG on the branch tip (workflow-pin commit parentage), then tag
-  // the reusable workflow commit consumers should pin.
   git(root, ["add", "--", CHANGELOG_PATH]);
   const staged = git(root, ["diff", "--cached", "--name-only"]);
   if (staged) {
     git(root, ["commit", "-m", `chore(review): changelog for ${tag}`]);
   }
 
-  git(root, ["tag", "-a", tag, workflowSha, "-m", `QA Studio Review ${tag}`]);
+  if (!resumeExistingTag) {
+    git(root, ["tag", "-a", tag, workflowSha, "-m", `QA Studio Review ${tag}`]);
+  }
   const branch =
     process.env.GITHUB_REF_NAME ||
     git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -252,21 +300,11 @@ export function cutRelease(opts) {
     throw new Error("Refusing to push changelog without a branch name.");
   }
   git(root, ["push", "origin", `HEAD:refs/heads/${branch}`]);
-  git(root, ["push", "origin", tag]);
+  if (!resumeExistingTag) {
+    git(root, ["push", "origin", tag]);
+  }
 
-  const notesFile = path.join(root, ".git", "release-notes.md");
-  fs.writeFileSync(notesFile, notes);
-  gh(root, [
-    "release",
-    "create",
-    tag,
-    "--title",
-    `QA Studio Review ${tag}`,
-    "--notes-file",
-    notesFile,
-    "--target",
-    workflowSha,
-  ]);
+  createGithubRelease(root, { tag, workflowSha, notes });
 
   return {
     skipped: !1,
@@ -277,6 +315,7 @@ export function cutRelease(opts) {
     notes,
     changelogWritten: true,
     published: true,
+    resumeExistingTag,
   };
 }
 

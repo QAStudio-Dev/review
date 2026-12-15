@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Refresh pins to the current main HEAD even if triggers did not change
+        description: Force a catch-up refresh against the latest action content commit (no-op when pins already match)
         type: boolean
-        default: true
+        default: false # pragma: allowlist secret
 
 concurrency:
   group: refresh-pins-main
@@ -29,71 +29,118 @@ jobs:
   refresh:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      !startsWith(github.event.head_commit.message, 'chore(review): refresh ')
+      (
+        !startsWith(github.event.head_commit.message, 'chore(review): refresh ') &&
+        !startsWith(github.event.head_commit.message, 'chore(review): changelog for ')
+      )
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      - name: Require workflow write token
+        env:
+          PIN_REFRESH_TOKEN: ${{ secrets.PIN_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PIN_REFRESH_TOKEN}" ]; then
+            echo "::error::PIN_REFRESH_TOKEN secret is required. The default GITHUB_TOKEN cannot push updates to .github/workflows/*.yml. Create a fine-grained PAT or GitHub App token with Contents:write and Workflows:write, then add it as repository secret PIN_REFRESH_TOKEN."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          token: ${{ secrets.PIN_REFRESH_TOKEN }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Plan and commit pin updates
+      - name: Plan, commit, and push pin updates
         id: pins
         env:
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           FORCE_INPUT: ${{ inputs.force }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          args=(sync --sha "$SHA" --commit)
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ "$FORCE_INPUT" = "true" ]; then
-              args+=(--force)
+          sync_pins() {
+            local tip="$1"
+            local args=(sync --sha "$tip" --commit)
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              if [ "$FORCE_INPUT" = "true" ]; then
+                args+=(--force)
+              fi
+            elif [ -n "${BEFORE}" ]; then
+              args+=(--before "$BEFORE")
             fi
-          else
-            args+=(--before "$BEFORE")
+            node scripts/refresh-pins.mjs "${args[@]}" > /tmp/refresh-pins.json
+            cat /tmp/refresh-pins.json
+          }
+
+          write_outputs() {
+            local commits action_sha workflow_sha
+            commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
+            action_sha="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(j.actionSha || "")')"
+            workflow_sha="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(j.workflowSha || "")')"
+            {
+              echo "commits=${commits}"
+              echo "action_sha=${action_sha}"
+              echo "workflow_sha=${workflow_sha}"
+            } >> "$GITHUB_OUTPUT"
+          }
+
+          sync_pins "$SHA"
+          write_outputs
+          commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
+          if [ "$commits" = "0" ]; then
+            echo "Pins already current (${SHA})." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
-          node scripts/refresh-pins.mjs "${args[@]}" > /tmp/refresh-pins.json
-          cat /tmp/refresh-pins.json
-          commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
-          action_sha="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(j.actionSha || "")')"
-          workflow_sha="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(j.workflowSha || "")')"
           {
-            echo "commits=${commits}"
-            echo "action_sha=${action_sha}"
-            echo "workflow_sha=${workflow_sha}"
-          } >> "$GITHUB_OUTPUT"
-          if [ "$commits" != "0" ]; then
-            {
-              echo "Created ${commits} pin commit(s)."
-              echo
-              echo '```json'
-              cat /tmp/refresh-pins.json
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Pins already current (${SHA})." >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Push pin commits
-        if: steps.pins.outputs.commits != '0'
-        run: |
-          set -euo pipefail
-          git push origin "HEAD:refs/heads/${{ github.ref_name }}"
+            echo "Created ${commits} pin commit(s)."
+            echo
+            echo '```json'
+            cat /tmp/refresh-pins.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          attempt=1
+          max_attempts=3
+          while true; do
+            if git push origin "HEAD:refs/heads/${BRANCH}"; then
+              echo "Pushed pin commits on attempt ${attempt}."
+              break
+            fi
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "::error::Failed to push pin commits after ${max_attempts} attempts."
+              exit 1
+            fi
+            echo "Push rejected; resetting to latest ${BRANCH} and regenerating pins."
+            git fetch origin "${BRANCH}"
+            git reset --hard "origin/${BRANCH}"
+            tip="$(git rev-parse HEAD)"
+            sync_pins "$tip"
+            write_outputs
+            commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
+            if [ "$commits" = "0" ]; then
+              echo "Pins already current on latest ${BRANCH}; nothing to push."
+              exit 0
+            fi
+            attempt=$((attempt + 1))
+          done
       - name: Cut GitHub Release
         id: release
         if: steps.pins.outputs.commits != '0'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PIN_REFRESH_TOKEN }}
           ACTION_SHA: ${{ steps.pins.outputs.action_sha }}
           WORKFLOW_SHA: ${{ steps.pins.outputs.workflow_sha }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"

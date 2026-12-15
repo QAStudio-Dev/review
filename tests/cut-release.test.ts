@@ -50,7 +50,7 @@ test("release notes tell consumers which workflow SHA to pin", () => {
   );
   assert.match(notes, new RegExp(actionSha));
   assert.match(notes, /Add merge confidence wording/);
-  assert.match(notes, /Watch \*\*Releases\*\*/);
+  assert.match(notes, /Watch \*\*Releases\*\* on this repository/);
 });
 
 test("prepends changelog entries under a stable title", () => {

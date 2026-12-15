@@ -5,6 +5,7 @@ import {
   isActionTriggerPath,
   isPinRefreshMessage,
   normalizePinRefs,
+  readPinnedActionSha,
   rewriteActionPins,
   rewriteWorkflowPins,
 } from "../scripts/refresh-pins.mjs";
@@ -38,6 +39,22 @@ test("rewrites workflow pins without touching action pins", () => {
     new RegExp(
       `uses: qastudio-dev/review/\\.github/workflows/review\\.yml@${sha}`,
     ),
+  );
+});
+
+test("reads the action SHA pinned by the reusable workflow", () => {
+  assert.equal(
+    readPinnedActionSha(actionYaml),
+    "cfd9543725a84165580c6e77a1b3d7769fa6db61",
+  );
+});
+
+test("rewrites pins for a non-default repository slug", () => {
+  const text = "uses: acme/review@cccccccccccccccccccccccccccccccccccccccc\n";
+  const sha = "d".repeat(40);
+  assert.match(
+    rewriteActionPins(text, sha, "acme/review"),
+    new RegExp(`uses: acme/review@${sha}`),
   );
 });
 

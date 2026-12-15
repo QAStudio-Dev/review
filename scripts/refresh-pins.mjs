@@ -38,19 +38,49 @@ export const ACTION_TRIGGER_PATHS = [
 
 export const REUSABLE_WORKFLOW_PATH = ".github/workflows/review.yml";
 export const PIN_REFRESH_PREFIX = "chore(review): refresh ";
+export const CHANGELOG_PREFIX = "chore(review): changelog for ";
+export const DEFAULT_REPO_SLUG = "qastudio-dev/review";
 
 const ZERO_SHA = "0".repeat(40);
 const FULL_SHA = /^[a-f0-9]{40}$/;
 
-/** Action pin: `uses: qastudio-dev/review@<sha>` (not the workflow path). */
-const ACTION_PIN_RE = /(uses:\s*qastudio-dev\/review)@[a-f0-9]{40}\b(?!\/)/gi;
+export function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-/** Workflow pin: `uses: qastudio-dev/review/.github/workflows/review.yml@<sha>`. */
-const WORKFLOW_PIN_RE =
-  /(uses:\s*qastudio-dev\/review\/\.github\/workflows\/review\.yml)@[a-f0-9]{40}\b/gi;
+export function repoSlug(env = process.env, root = process.cwd()) {
+  const fromEnv = env.GITHUB_REPOSITORY?.trim();
+  if (fromEnv) return fromEnv.toLowerCase();
+  try {
+    const url = git(root, ["remote", "get-url", "origin"]);
+    const match = url.match(/[:/]([^/]+\/[^/]+?)(?:\.git)?$/i);
+    if (match) return match[1].toLowerCase();
+  } catch {
+    // fall through
+  }
+  return DEFAULT_REPO_SLUG;
+}
+
+export function actionPinRegex(slug) {
+  return new RegExp(
+    `(uses:\\s*${escapeRegExp(slug)})@[a-f0-9]{40}\\b(?!\\/)`,
+    "gi",
+  );
+}
+
+export function workflowPinRegex(slug) {
+  return new RegExp(
+    `(uses:\\s*${escapeRegExp(slug)}\\/\\.github\\/workflows\\/review\\.yml)@[a-f0-9]{40}\\b`,
+    "gi",
+  );
+}
 
 export function isPinRefreshMessage(message = "") {
   return message.startsWith(PIN_REFRESH_PREFIX);
+}
+
+export function isAutomationMessage(message = "") {
+  return isPinRefreshMessage(message) || message.startsWith(CHANGELOG_PREFIX);
 }
 
 export function assertSha(sha, label = "sha") {
@@ -62,14 +92,21 @@ export function assertSha(sha, label = "sha") {
   return sha;
 }
 
-export function rewriteActionPins(text, sha) {
+export function rewriteActionPins(text, sha, slug = DEFAULT_REPO_SLUG) {
   assertSha(sha);
-  return text.replace(ACTION_PIN_RE, `$1@${sha}`);
+  return text.replace(actionPinRegex(slug), `$1@${sha}`);
 }
 
-export function rewriteWorkflowPins(text, sha) {
+export function rewriteWorkflowPins(text, sha, slug = DEFAULT_REPO_SLUG) {
   assertSha(sha);
-  return text.replace(WORKFLOW_PIN_RE, `$1@${sha}`);
+  return text.replace(workflowPinRegex(slug), `$1@${sha}`);
+}
+
+export function readPinnedActionSha(text, slug = DEFAULT_REPO_SLUG) {
+  const match = text.match(
+    new RegExp(`uses:\\s*${escapeRegExp(slug)}@([a-f0-9]{40})\\b(?!\\/)`, "i"),
+  );
+  return match?.[1] ?? null;
 }
 
 export function normalizePinRefs(text) {
@@ -154,6 +191,19 @@ function git(root, gitArgs) {
   }).trim();
 }
 
+export function resolveActionContentSha(root, tip) {
+  const paths = ACTION_TRIGGER_PATHS.map((prefix) =>
+    prefix.endsWith("/") ? prefix.slice(0, -1) : prefix,
+  );
+  try {
+    const found = git(root, ["log", "-1", "--format=%H", tip, "--", ...paths]);
+    if (FULL_SHA.test(found)) return found;
+  } catch {
+    // fall through
+  }
+  return tip;
+}
+
 function listChangedFiles(root, before, sha) {
   if (!before || before === ZERO_SHA) {
     try {
@@ -215,51 +265,66 @@ function commitIfNeeded(root, message, files) {
   return git(root, ["rev-parse", "HEAD"]);
 }
 
+function pinnedActionShaAt(root, ref, slug) {
+  return readPinnedActionSha(readAt(root, ref, REUSABLE_WORKFLOW_PATH), slug);
+}
+
 /**
  * Plan (and optionally commit) pin refreshes for a main push.
- * @param {{ root: string, before: string, sha: string, commit?: boolean, force?: boolean }} opts
+ * @param {{ root: string, before: string, sha: string, commit?: boolean, force?: boolean, slug?: string }} opts
  */
 export function syncPins(opts) {
   const root = opts.root;
-  const sha = assertSha(opts.sha, "sha");
+  const slug = (opts.slug || repoSlug(process.env, root)).toLowerCase();
+  const tip = assertSha(opts.sha, "sha");
   const before =
     opts.before && opts.before !== ZERO_SHA
       ? assertSha(opts.before, "before")
       : ZERO_SHA;
 
-  const headMessage = git(root, ["log", "-1", "--format=%s", sha]);
-  if (!opts.force && isPinRefreshMessage(headMessage)) {
+  const headMessage = git(root, ["log", "-1", "--format=%s", tip]);
+  if (!opts.force && isAutomationMessage(headMessage)) {
     return {
       refreshAction: !1,
       refreshWorkflow: !1,
-      reason: "head commit is a pin refresh",
+      reason: "head commit is a pin/changelog automation commit",
       commits: [],
       changedFiles: [],
+      actionSha: pinnedActionShaAt(root, tip, slug) || tip,
+      workflowSha: tip,
+      slug,
     };
   }
 
-  const files = listChangedFiles(root, before, sha);
+  // Force must target action content, not a later changelog tip.
+  const actionTarget = opts.force ? resolveActionContentSha(root, tip) : tip;
+
+  const files = listChangedFiles(root, before, tip);
   const decision = opts.force
     ? {
         refreshAction: true,
         refreshWorkflow: true,
-        reason: "forced refresh to sha",
+        reason: "forced refresh to action content sha",
       }
     : classifyChanges({
         files,
         reviewWorkflowBefore: readAt(root, before, REUSABLE_WORKFLOW_PATH),
-        reviewWorkflowAfter: readAt(root, sha, REUSABLE_WORKFLOW_PATH),
+        reviewWorkflowAfter: readAt(root, tip, REUSABLE_WORKFLOW_PATH),
       });
 
+  const pinSha = decision.refreshAction ? actionTarget : tip;
   const result = {
     ...decision,
-    actionSha: sha,
-    workflowSha: sha,
+    actionSha: pinSha,
+    workflowSha: tip,
     commits: [],
     changedFiles: [],
+    slug,
   };
 
   if (!decision.refreshAction && !decision.refreshWorkflow) {
+    const pinned = pinnedActionShaAt(root, tip, slug);
+    if (pinned) result.actionSha = pinned;
     return result;
   }
 
@@ -270,7 +335,7 @@ export function syncPins(opts) {
         const absolute = path.join(root, filePath);
         if (!fs.existsSync(absolute)) continue;
         if (
-          rewriteActionPins(readFile(root, filePath), sha) !==
+          rewriteActionPins(readFile(root, filePath), pinSha, slug) !==
           readFile(root, filePath)
         ) {
           changed.push(filePath);
@@ -279,7 +344,7 @@ export function syncPins(opts) {
       result.changedFiles.push(...changed);
     }
     if (decision.refreshWorkflow) {
-      const pinTarget = decision.refreshAction ? "<action-pin-commit>" : sha;
+      const pinTarget = decision.refreshAction ? "<action-pin-commit>" : tip;
       for (const filePath of WORKFLOW_PIN_FILES) {
         const absolute = path.join(root, filePath);
         if (!fs.existsSync(absolute)) continue;
@@ -287,7 +352,7 @@ export function syncPins(opts) {
         const target =
           pinTarget === "<action-pin-commit>"
             ? current
-            : rewriteWorkflowPins(current, sha);
+            : rewriteWorkflowPins(current, tip, slug);
         if (pinTarget === "<action-pin-commit>" || target !== current) {
           result.changedFiles.push(filePath);
         }
@@ -297,10 +362,10 @@ export function syncPins(opts) {
     return result;
   }
 
-  let workflowSha = sha;
+  let workflowSha = tip;
   if (decision.refreshAction) {
     const changed = applyRewrites(root, ACTION_PIN_FILES, (text) =>
-      rewriteActionPins(text, sha),
+      rewriteActionPins(text, pinSha, slug),
     );
     const commit = commitIfNeeded(
       root,
@@ -312,15 +377,14 @@ export function syncPins(opts) {
       result.changedFiles.push(...changed);
       workflowSha = commit;
     } else {
-      // Pins already matched; callers still need the reusable workflow at sha.
-      workflowSha = sha;
+      workflowSha = tip;
     }
   }
 
   if (decision.refreshWorkflow) {
     result.workflowSha = workflowSha;
     const changed = applyRewrites(root, WORKFLOW_PIN_FILES, (text) =>
-      rewriteWorkflowPins(text, workflowSha),
+      rewriteWorkflowPins(text, workflowSha, slug),
     );
     const commit = commitIfNeeded(
       root,
@@ -335,6 +399,8 @@ export function syncPins(opts) {
     result.workflowSha = workflowSha;
   }
 
+  const pinned = pinnedActionShaAt(root, result.workflowSha, slug);
+  if (pinned) result.actionSha = pinned;
   result.changedFiles = [...new Set(result.changedFiles)];
   return result;
 }
