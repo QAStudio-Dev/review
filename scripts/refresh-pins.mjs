@@ -109,6 +109,16 @@ export function readPinnedActionSha(text, slug = DEFAULT_REPO_SLUG) {
   return match?.[1] ?? null;
 }
 
+export function readPinnedWorkflowSha(text, slug = DEFAULT_REPO_SLUG) {
+  const match = text.match(
+    new RegExp(
+      `uses:\\s*${escapeRegExp(slug)}/\\.github/workflows/review\\.yml@([a-f0-9]{40})\\b`,
+      "i",
+    ),
+  );
+  return match?.[1] ?? null;
+}
+
 export function normalizePinRefs(text) {
   return text.replace(/@[a-f0-9]{40}\b/gi, "@PIN");
 }
@@ -207,8 +217,11 @@ export function resolveActionContentSha(root, tip) {
 function listChangedFiles(root, before, sha) {
   if (!before || before === ZERO_SHA) {
     try {
+      git(root, ["rev-parse", `${sha}^`]);
       return git(root, [
         "diff-tree",
+        "-m",
+        "--first-parent",
         "--no-commit-id",
         "--name-only",
         "-r",
@@ -217,7 +230,20 @@ function listChangedFiles(root, before, sha) {
         .split("\n")
         .filter(Boolean);
     } catch {
-      return [];
+      try {
+        return git(root, [
+          "diff-tree",
+          "--no-commit-id",
+          "--name-only",
+          "-r",
+          "--root",
+          sha,
+        ])
+          .split("\n")
+          .filter(Boolean);
+      } catch {
+        return [];
+      }
     }
   }
   return git(root, ["diff", "--name-only", `${before}...${sha}`])
@@ -269,6 +295,20 @@ function pinnedActionShaAt(root, ref, slug) {
   return readPinnedActionSha(readAt(root, ref, REUSABLE_WORKFLOW_PATH), slug);
 }
 
+function resolvePublishedShas(root, tip, slug) {
+  const caller =
+    readAt(root, tip, "examples/review.yml") ||
+    (fs.existsSync(path.join(root, "examples/review.yml"))
+      ? readFile(root, "examples/review.yml")
+      : "");
+  const workflowSha = readPinnedWorkflowSha(caller, slug) || tip;
+  const actionSha =
+    pinnedActionShaAt(root, workflowSha, slug) ||
+    pinnedActionShaAt(root, tip, slug) ||
+    tip;
+  return { actionSha, workflowSha };
+}
+
 /**
  * Plan (and optionally commit) pin refreshes for a main push.
  * @param {{ root: string, before: string, sha: string, commit?: boolean, force?: boolean, slug?: string }} opts
@@ -284,14 +324,14 @@ export function syncPins(opts) {
 
   const headMessage = git(root, ["log", "-1", "--format=%s", tip]);
   if (!opts.force && isAutomationMessage(headMessage)) {
+    const published = resolvePublishedShas(root, tip, slug);
     return {
       refreshAction: !1,
       refreshWorkflow: !1,
       reason: "head commit is a pin/changelog automation commit",
       commits: [],
       changedFiles: [],
-      actionSha: pinnedActionShaAt(root, tip, slug) || tip,
-      workflowSha: tip,
+      ...published,
       slug,
     };
   }
@@ -323,8 +363,9 @@ export function syncPins(opts) {
   };
 
   if (!decision.refreshAction && !decision.refreshWorkflow) {
-    const pinned = pinnedActionShaAt(root, tip, slug);
-    if (pinned) result.actionSha = pinned;
+    const published = resolvePublishedShas(root, tip, slug);
+    result.actionSha = published.actionSha;
+    result.workflowSha = published.workflowSha;
     return result;
   }
 
@@ -401,6 +442,11 @@ export function syncPins(opts) {
 
   const pinned = pinnedActionShaAt(root, result.workflowSha, slug);
   if (pinned) result.actionSha = pinned;
+  if (!result.commits.length) {
+    const published = resolvePublishedShas(root, tip, slug);
+    result.actionSha = published.actionSha;
+    result.workflowSha = published.workflowSha;
+  }
   result.changedFiles = [...new Set(result.changedFiles)];
   return result;
 }

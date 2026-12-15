@@ -100,45 +100,44 @@ jobs:
           write_outputs
           commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
           if [ "$commits" = "0" ]; then
-            echo "Pins already current (${SHA})." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "Pins already current (${SHA}); will still attempt release resume if needed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "Created ${commits} pin commit(s)."
+              echo
+              echo '```json'
+              cat /tmp/refresh-pins.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            attempt=1
+            max_attempts=3
+            while true; do
+              if git push origin "HEAD:refs/heads/${BRANCH}"; then
+                echo "Pushed pin commits on attempt ${attempt}."
+                break
+              fi
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                echo "::error::Failed to push pin commits after ${max_attempts} attempts."
+                exit 1
+              fi
+              echo "Push rejected; resetting to latest ${BRANCH} and regenerating pins."
+              git fetch origin "${BRANCH}"
+              git reset --hard "origin/${BRANCH}"
+              tip="$(git rev-parse HEAD)"
+              sync_pins "$tip"
+              write_outputs
+              commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
+              if [ "$commits" = "0" ]; then
+                echo "Pins already current on latest ${BRANCH}; will still attempt release resume if needed." >> "$GITHUB_STEP_SUMMARY"
+                break
+              fi
+              attempt=$((attempt + 1))
+            done
           fi
-
-          {
-            echo "Created ${commits} pin commit(s)."
-            echo
-            echo '```json'
-            cat /tmp/refresh-pins.json
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          attempt=1
-          max_attempts=3
-          while true; do
-            if git push origin "HEAD:refs/heads/${BRANCH}"; then
-              echo "Pushed pin commits on attempt ${attempt}."
-              break
-            fi
-            if [ "$attempt" -ge "$max_attempts" ]; then
-              echo "::error::Failed to push pin commits after ${max_attempts} attempts."
-              exit 1
-            fi
-            echo "Push rejected; resetting to latest ${BRANCH} and regenerating pins."
-            git fetch origin "${BRANCH}"
-            git reset --hard "origin/${BRANCH}"
-            tip="$(git rev-parse HEAD)"
-            sync_pins "$tip"
-            write_outputs
-            commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
-            if [ "$commits" = "0" ]; then
-              echo "Pins already current on latest ${BRANCH}; nothing to push."
-              exit 0
-            fi
-            attempt=$((attempt + 1))
-          done
       - name: Cut GitHub Release
         id: release
-        if: steps.pins.outputs.commits != '0'
+        if: steps.pins.outputs.action_sha != '' && steps.pins.outputs.workflow_sha != ''
         env:
           GH_TOKEN: ${{ secrets.PIN_REFRESH_TOKEN }}
           ACTION_SHA: ${{ steps.pins.outputs.action_sha }}

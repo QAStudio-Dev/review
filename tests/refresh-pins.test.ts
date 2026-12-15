@@ -6,6 +6,7 @@ import {
   isPinRefreshMessage,
   normalizePinRefs,
   readPinnedActionSha,
+  readPinnedWorkflowSha,
   rewriteActionPins,
   rewriteWorkflowPins,
 } from "../scripts/refresh-pins.mjs";
@@ -46,6 +47,10 @@ test("reads the action SHA pinned by the reusable workflow", () => {
   assert.equal(
     readPinnedActionSha(actionYaml),
     "cfd9543725a84165580c6e77a1b3d7769fa6db61",
+  );
+  assert.equal(
+    readPinnedWorkflowSha(actionYaml),
+    "88cfc5dba7f1e85933c3a5b745fe9aff7758c9fa",
   );
 });
 
