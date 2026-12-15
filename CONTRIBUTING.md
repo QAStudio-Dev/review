@@ -35,4 +35,4 @@ Use the same adapter flags as the CLI. Compare runs using the same case set. The
 
 ## Maintainers
 
-Review generated changes and the pinned dependencies. Workflow pins intentionally lag source changes until a release is prepared. Follow the [release checklist](docs/release.md) to update both pins in order.
+Review generated changes and the pinned dependencies. After a merge to `main` that changes the action or reusable workflow, [Refresh pins](.github/workflows/refresh-pins.yml) retargets both pin groups automatically and publishes a GitHub Release (changelog + caller SHA) so downstream repos can update. For a manual catch-up, run that workflow from the Actions tab, or follow the [release checklist](docs/release.md).

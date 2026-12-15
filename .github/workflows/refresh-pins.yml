@@ -1,0 +1,115 @@
+name: Refresh pins
+on:
+  push:
+    branches: [main]
+    paths:
+      - action.yml
+      - build.mjs
+      - package.json
+      - package-lock.json
+      - dist/**
+      - runtimes/**
+      - schemas/**
+      - src/**
+      - .github/workflows/review.yml
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Refresh pins to the current main HEAD even if triggers did not change
+        type: boolean
+        default: true
+
+concurrency:
+  group: refresh-pins-main
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !startsWith(github.event.head_commit.message, 'chore(review): refresh ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Plan and commit pin updates
+        id: pins
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_INPUT: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          args=(sync --sha "$SHA" --commit)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$FORCE_INPUT" = "true" ]; then
+              args+=(--force)
+            fi
+          else
+            args+=(--before "$BEFORE")
+          fi
+
+          node scripts/refresh-pins.mjs "${args[@]}" > /tmp/refresh-pins.json
+          cat /tmp/refresh-pins.json
+          commits="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(String(j.commits?.length ?? 0))')"
+          action_sha="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(j.actionSha || "")')"
+          workflow_sha="$(node -e 'const j=require("/tmp/refresh-pins.json"); process.stdout.write(j.workflowSha || "")')"
+          {
+            echo "commits=${commits}"
+            echo "action_sha=${action_sha}"
+            echo "workflow_sha=${workflow_sha}"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$commits" != "0" ]; then
+            {
+              echo "Created ${commits} pin commit(s)."
+              echo
+              echo '```json'
+              cat /tmp/refresh-pins.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Pins already current (${SHA})." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Push pin commits
+        if: steps.pins.outputs.commits != '0'
+        run: |
+          set -euo pipefail
+          git push origin "HEAD:refs/heads/${{ github.ref_name }}"
+      - name: Cut GitHub Release
+        id: release
+        if: steps.pins.outputs.commits != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION_SHA: ${{ steps.pins.outputs.action_sha }}
+          WORKFLOW_SHA: ${{ steps.pins.outputs.workflow_sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/cut-release.mjs \
+            --action-sha "$ACTION_SHA" \
+            --workflow-sha "$WORKFLOW_SHA" \
+            --publish > /tmp/cut-release.json
+          cat /tmp/cut-release.json
+          tag="$(node -e 'const j=require("/tmp/cut-release.json"); process.stdout.write(j.tag || "")')"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          {
+            echo
+            echo "### Release"
+            echo
+            echo '```json'
+            cat /tmp/cut-release.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
