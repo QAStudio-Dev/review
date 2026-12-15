@@ -36,6 +36,7 @@ jobs:
       model: grok-4.7
       timeout_ms: "1200000"
       enable_learnings: true
+      # Requires Actions → General → Allow GitHub Actions to create and approve PRs.
       enable_learnings_pr: true
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
