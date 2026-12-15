@@ -120,7 +120,7 @@ When a batch includes Svelte or SvelteKit paths (`.svelte`, `+page*`, `+layout*`
 
 The reviewer reads GitHub's comparison of the base and head SHAs, not a full working tree. GitHub returns up to 300 changed files. Binaries, missing or incomplete patches, common generated files, dependency directories, lockfiles and a few sensitive filenames are skipped. Each batch holds whole hunks up to 48,000 bytes. Oversized or excess hunks are skipped. The review reports skipped counts and marks incomplete coverage. Unplaceable findings appear in the summary with unverified locations.
 
-The reviewer never approves, requests changes or edits code. A timeout, invalid reply, missing key or GitHub error fails the job instead of reporting a clean review. Leave the check optional in branch protection for advisory use.
+Each published review includes a **Merge confidence** section derived from findings and coverage: risk (`low` / `medium` / `high`) and whether the diff looks merge-ready, needs issues resolved before merge, or had incomplete coverage. Medium and high findings are labeled resolve-before-merge in inline comments. The reviewer still never posts a GitHub approve or request-changes review—confidence is guidance in the comment body only. A timeout, invalid reply, missing key or GitHub error fails the job instead of reporting a clean review. Leave the check optional in branch protection for advisory use.
 
 ## Try it locally
 

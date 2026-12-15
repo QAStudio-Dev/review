@@ -2,6 +2,7 @@ import type { Adapter } from "../core/contract.js";
 import { analyze, validateReport, type ProgressEvent } from "../core/review.js";
 import type { GitHub } from "./client.js";
 import { reviewDataMarker } from "./client.js";
+import { assessMergeConfidence } from "./merge-confidence.js";
 import { findingComment, formatReviewBody } from "./presentation.js";
 import { ProgressHeartbeat } from "./progress.js";
 
@@ -107,24 +108,31 @@ export async function publish(
     throw Error("Stale review report.");
   // Validate placement against the full PR diff so carried findings can post.
   const report = validateReport(data.report, publishPlan, config);
+  const coverage = {
+    ...publishPlan.coverage,
+    requests: plan.coverage.requests,
+    skippedHunks:
+      publishPlan.coverage.skippedHunks +
+      (snapshot.incremental ? plan.coverage.skippedHunks : 0),
+  };
+  const mergeConfidence = assessMergeConfidence({
+    findings: report.findings,
+    unplaced: report.unplaced,
+    coverage,
+  });
   const payload = Buffer.from(
     JSON.stringify({
       summary: report.summary,
       findings: report.findings,
       unplaced: report.unplaced,
+      mergeConfidence,
     }),
   ).toString("base64");
   const body = formatReviewBody({
     summary: report.summary,
     findings: report.findings,
     unplaced: report.unplaced,
-    coverage: {
-      ...publishPlan.coverage,
-      requests: plan.coverage.requests,
-      skippedHunks:
-        publishPlan.coverage.skippedHunks +
-        (snapshot.incremental ? plan.coverage.skippedHunks : 0),
-    },
+    coverage,
     dataMarker: reviewDataMarker(payload),
   });
   const comments = report.findings.map((f) => ({
