@@ -2,7 +2,7 @@
 
 **Open-source code review. Your agent. Your keys.**
 
-Run a coding agent on pull request diffs in GitHub Actions. Get one advisory review per commit, with inline comments explaining the trigger, impact and suggested fix. No GitHub App, QA Studio account, hosted reviewer service or personal access token.
+An open-source alternative to hosted PR review bots: run a coding agent you choose on pull request diffs in GitHub Actions. Get one advisory review per commit, with inline comments explaining the trigger, impact and suggested fix. No GitHub App, QA Studio account, hosted reviewer service or personal access token.
 
 > **Release candidate:** the examples target `qastudio-dev/review` on GitHub. The pinned commits must be available there before other repositories can call the workflow. For a different location or a squashed import, [update the pins](docs/release.md). The local CLI works from this checkout.
 
