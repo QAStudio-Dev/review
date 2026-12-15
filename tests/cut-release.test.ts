@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildReleaseNotes,
   bumpPatch,
+  changelogHasVersion,
   nextReleaseVersion,
   parseVersion,
   prependChangelog,
@@ -67,6 +68,8 @@ test("prepends changelog entries under a stable title", () => {
   });
   assert.match(first, /^# Changelog\n/);
   assert.match(first, /## v0\.1\.0 - 2026-03-15/);
+  assert.equal(changelogHasVersion(first, "0.1.0"), true);
+  assert.equal(changelogHasVersion(first, "0.1.1"), !1);
   const second = prependChangelog(first, {
     version: "0.1.1",
     date: "2026-03-16",

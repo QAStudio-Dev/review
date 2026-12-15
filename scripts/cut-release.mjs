@@ -110,16 +110,41 @@ function gh(root, args) {
   }).trim();
 }
 
-function releaseExists(root, tag) {
+export function changelogHasVersion(changelog, version) {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^## v${escaped}(?:\\s|$)`, "m").test(changelog);
+}
+
+function releaseLookup(root, tag) {
   try {
     gh(root, ["release", "view", tag, "--json", "id"]);
-    return true;
-  } catch {
-    return !1;
+    return "exists";
+  } catch (error) {
+    const detail = `${error?.stderr ?? ""}\n${error?.message ?? error}`;
+    if (
+      /HTTP 404|Not Found|release not found|could not find release/i.test(
+        detail,
+      )
+    ) {
+      return "missing";
+    }
+    throw new Error(
+      `Failed to look up GitHub Release ${tag}: ${detail.trim()}`,
+    );
+  }
+}
+
+function fetchRemoteTags(root) {
+  try {
+    git(root, ["fetch", "--tags", "--force", "origin"]);
+  } catch (error) {
+    const detail = `${error?.stderr ?? ""}\n${error?.message ?? error}`;
+    throw new Error(`Failed to fetch tags from origin: ${detail.trim()}`);
   }
 }
 
 function listTags(root) {
+  fetchRemoteTags(root);
   try {
     const out = git(root, ["tag", "-l", "v*", "--sort=-v:refname"]);
     return out ? out.split("\n").filter(Boolean) : [];
@@ -198,6 +223,15 @@ export function cutRelease(opts) {
     throw new Error("actionSha and workflowSha must be full lowercase SHAs.");
   }
 
+  const branchName =
+    process.env.GITHUB_REF_NAME ||
+    git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (opts.publish && branchName !== "main") {
+    throw new Error(
+      `Refusing to publish a release from branch ${branchName}; main only.`,
+    );
+  }
+
   const tags = listTags(root);
   const tagsAtTarget = git(root, [
     "tag",
@@ -218,7 +252,7 @@ export function cutRelease(opts) {
 
   if (tagsAtTarget.length) {
     const existingTag = tagsAtTarget[0];
-    if (releaseExists(root, existingTag)) {
+    if (releaseLookup(root, existingTag) === "exists") {
       const existing = parseVersion(existingTag);
       return {
         skipped: true,
@@ -237,7 +271,7 @@ export function cutRelease(opts) {
     version = parsed ? formatVersion(parsed) : existingTag.replace(/^v/, "");
     resumeExistingTag = true;
   } else if (tags.includes(tag)) {
-    if (releaseExists(root, tag)) {
+    if (releaseLookup(root, tag) === "exists") {
       return {
         skipped: true,
         reason: `tag ${tag} already exists`,
@@ -263,12 +297,17 @@ export function cutRelease(opts) {
   const previousChangelog = fs.existsSync(changelogPath)
     ? fs.readFileSync(changelogPath, "utf8")
     : "";
-  const nextChangelog = prependChangelog(previousChangelog, {
-    version,
-    date,
-    body: notes,
-  });
-  fs.writeFileSync(changelogPath, nextChangelog);
+  const shouldWriteChangelog = !changelogHasVersion(previousChangelog, version);
+  if (shouldWriteChangelog) {
+    fs.writeFileSync(
+      changelogPath,
+      prependChangelog(previousChangelog, {
+        version,
+        date,
+        body: notes,
+      }),
+    );
+  }
 
   if (!opts.publish) {
     return {
@@ -278,30 +317,30 @@ export function cutRelease(opts) {
       actionSha,
       workflowSha,
       notes,
-      changelogWritten: true,
+      changelogWritten: shouldWriteChangelog,
       published: !1,
       resumeExistingTag,
     };
   }
 
-  git(root, ["add", "--", CHANGELOG_PATH]);
-  const staged = git(root, ["diff", "--cached", "--name-only"]);
-  if (staged) {
-    git(root, ["commit", "-m", `chore(review): changelog for ${tag}`]);
+  if (!branchName || branchName === "HEAD") {
+    throw new Error("Refusing to publish without a branch name.");
   }
 
+  // Push the version tag before any changelog commit so a failed tag push
+  // cannot leave a version bump on main.
   if (!resumeExistingTag) {
     git(root, ["tag", "-a", tag, workflowSha, "-m", `QA Studio Review ${tag}`]);
-  }
-  const branch =
-    process.env.GITHUB_REF_NAME ||
-    git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
-  if (!branch || branch === "HEAD") {
-    throw new Error("Refusing to push changelog without a branch name.");
-  }
-  git(root, ["push", "origin", `HEAD:refs/heads/${branch}`]);
-  if (!resumeExistingTag) {
     git(root, ["push", "origin", tag]);
+  }
+
+  if (shouldWriteChangelog) {
+    git(root, ["add", "--", CHANGELOG_PATH]);
+    const staged = git(root, ["diff", "--cached", "--name-only"]);
+    if (staged) {
+      git(root, ["commit", "-m", `chore(review): changelog for ${tag}`]);
+      git(root, ["push", "origin", `HEAD:refs/heads/${branchName}`]);
+    }
   }
 
   createGithubRelease(root, { tag, workflowSha, notes });
@@ -313,7 +352,7 @@ export function cutRelease(opts) {
     actionSha,
     workflowSha,
     notes,
-    changelogWritten: true,
+    changelogWritten: shouldWriteChangelog,
     published: true,
     resumeExistingTag,
   };
