@@ -19,7 +19,8 @@ test("batch percent increases with index inside the model window", () => {
 
 test("formats sticky progress bodies with marker and phases", () => {
   const loading = formatProgressBody({ head, phase: "loading", files: 3 });
-  assert.match(loading, /Preparing diff/);
+  assert.match(loading, /Gathering the diff/);
+  assert.match(loading, /█|░/);
   assert.match(loading, new RegExp(progressMarker(head)));
   const batch = formatProgressBody({
     head,
@@ -30,7 +31,7 @@ test("formats sticky progress bodies with marker and phases", () => {
     files: 3,
     skippedHunks: 1,
   });
-  assert.match(batch, /batch 2 of 4/);
+  assert.match(batch, /Reading batch 2 of 4/);
   assert.match(batch, /1m 20s/);
   assert.equal(phasePercent({ head, phase: "validate" }), 92);
   assert.equal(phasePercent({ head, phase: "publish" }), 97);

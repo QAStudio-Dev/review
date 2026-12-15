@@ -106,7 +106,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
     commit_id: string;
     event: string;
     body: string;
-    comments: { path: string; line: number; side: string }[];
+    comments: { path: string; line: number; side: string; body: string }[];
   }[] = [];
   const issueComments: { id: number; user: { login: string }; body: string }[] =
     [];
@@ -203,6 +203,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   const eventFile = join(dir, "event.json");
   async function run(mode: string, report = "", auto = false) { // pragma: allowlist secret
     // pragma: allowlist secret
+    // pragma: allowlist secret
     writeFileSync(eventFile, JSON.stringify(auto ? event : manual));
     writeFileSync(output, "");
     const { stdout } = await promisify(execFile)(
@@ -254,10 +255,14 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   assert.equal(reviews.length, 1);
   assert.equal(reviews[0].commit_id, head);
   assert.equal(reviews[0].event, "COMMENT");
-  assert.match(reviews[0].body, /Partial review/);
+  assert.match(reviews[0].body, /Partial pass/);
+  assert.match(reviews[0].body, /Advisory only/);
+  assert.match(reviews[0].body, /double-check/);
   assert.equal(reviews[0].comments[0].path, "price.ts");
   assert.equal(reviews[0].comments[0].line, 3);
   assert.equal(reviews[0].comments[0].side, "RIGHT");
+  assert.match(reviews[0].comments[0].body, /Why it matters/);
+  assert.match(reviews[0].comments[0].body, /Medium/);
   assert.match(reviews[0].body, /qa-studio-review-data:/);
   assert.equal(issueComments.length, 0);
 });
@@ -407,6 +412,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     }),
   );
   async function runLearn(dry = false) { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     writeFileSync(output, "");
     await promisify(execFile)(process.execPath, ["dist/action.mjs"], {
