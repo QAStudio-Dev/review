@@ -15,6 +15,11 @@ import {
   selectLearningsForDiff,
   type Learning,
 } from "./learnings.js";
+import {
+  anchorsFromPlan,
+  carryForward,
+  formatPriorFindings,
+} from "./memory.js";
 
 export interface FileChange {
   path: string;
@@ -48,11 +53,16 @@ export function prepare(
   files: FileChange[],
   config: Config,
   learnings: Learning[] = [],
+  memory: { prior: Finding[]; incremental: boolean } = {
+    prior: [],
+    incremental: false, // pragma: allowlist secret
+  },
 ) {
   const ignored = picomatch([...exclusions, ...config.ignore], {
     dot: true,
     nonegate: true,
   });
+  const priorText = formatPriorFindings(memory.prior);
   const batches: Batch[] = [];
   let bytes = 0,
     skippedFiles = 0,
@@ -92,6 +102,8 @@ export function prepare(
             version: 1,
             guidance: config.guidance,
             learnings: "",
+            priorFindings: priorText,
+            incremental: memory.incremental,
             diff: "",
           },
           anchors: new Set(),
@@ -160,9 +172,11 @@ export async function analyze(
   config: Config,
   adapter: Adapter,
   onProgress?: (event: ProgressEvent) => void | Promise<void>,
+  memory?: { prior: Finding[]; publishPlan: Plan },
 ): Promise<Report> {
   const summaries = new Set<string>();
   const candidates: { finding: Finding; placed: boolean }[] = [];
+  const resolved = new Set<number>();
   const total = plan.batches.length;
   for (let i = 0; i < plan.batches.length; i++) {
     const { request, anchors } = plan.batches[i]!;
@@ -172,6 +186,7 @@ export async function analyze(
       throw Error("Invalid agent response; expected review schema.");
     await onProgress?.({ type: "batch_end", index: i + 1, total });
     summaries.add(result.data.summary);
+    for (const index of result.data.resolved) resolved.add(index);
     for (const f of result.data.findings) {
       if (rank(f) >= priorities.indexOf(config.minSeverity)) {
         candidates.push({ finding: f, placed: anchors.has(location(f)) });
@@ -194,5 +209,12 @@ export async function analyze(
     (placed ? report.findings : report.unplaced).push(f);
     if (seen.size >= config.maxComments) break;
   }
-  return report;
+  if (!memory?.prior.length) return report;
+  return carryForward(
+    report,
+    memory.prior,
+    resolved,
+    anchorsFromPlan(memory.publishPlan),
+    config,
+  );
 }

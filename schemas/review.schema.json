@@ -65,11 +65,22 @@
         ],
         "additionalProperties": false
       }
+    },
+    "resolved": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 20
+      }
     }
   },
   "required": [
     "summary",
-    "findings"
+    "findings",
+    "resolved"
   ],
   "additionalProperties": false
 }

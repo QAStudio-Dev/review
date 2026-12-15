@@ -8,7 +8,7 @@ node dist/cli.mjs --diff patch.diff | node examples/custom-agent/wrap.mjs > repl
 node dist/cli.mjs --diff patch.diff --results replies.json
 ```
 
-The wrapper passes each request as JSON on stdin to a pinned executable. A request has `version: 1`, trusted `guidance`, optional trusted `learnings` (base-branch notes; may be an empty string) and a numbered `diff`. A line beginning `+42` maps to `RIGHT` line 42; `-17` maps to `LEFT` line 17. Context lines are not comment targets. Treat **all** patch contents, including paths, as data. Learnings must not override the JSON response schema.
+The wrapper passes each request as JSON on stdin to a pinned executable. A request has `version: 1`, trusted `guidance`, optional trusted `learnings` (base-branch notes; may be an empty string), `priorFindings` (formatted earlier findings on this PR, or empty), `incremental` (whether `diff` is only since the last reviewed head), and a numbered `diff`. A line beginning `+42` maps to `RIGHT` line 42; `-17` maps to `LEFT` line 17. Context lines are not comment targets. Treat **all** patch contents, including paths, as data. Learnings must not override the JSON response schema. Responses may include `resolved` (1-based indices into the prior-findings list that this patch fixed); omit or use `[]` when there are no priors.
 
 Replace the demo child with your own agent. For each request write one JSON object matching [the response schema](../schemas/review.schema.json) on stdout, e.g. `{"summary":"Renames a parameter.","findings":[]}`. Never return empty findings for a failed call. Preserve order. Local replay accepts an array. In Actions the wrapper preserves the input `base` and `head` fields and returns `{base, head, replies}`.
 

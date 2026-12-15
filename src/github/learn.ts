@@ -5,23 +5,9 @@ import {
   curatorSchema,
   type Learning,
 } from "../core/learnings.js";
+import { extractReviewData } from "../core/memory.js";
 import type { createJsonAdapter } from "../adapters.js";
 import type { GitHub } from "./client.js";
-
-function extractReviewData(body: string | null) {
-  if (!body) return null;
-  const match = body.match(/<!-- qa-studio-review-data:([A-Za-z0-9+/=]+) -->/);
-  if (!match) return null;
-  try {
-    return JSON.parse(Buffer.from(match[1]!, "base64").toString()) as {
-      summary?: string;
-      findings?: unknown[];
-      unplaced?: unknown[];
-    };
-  } catch {
-    return null;
-  }
-}
 
 function findingsText(
   data: {
