@@ -1,0 +1,112 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# https://docs.coderabbit.ai/reference/configuration
+
+language: en-US
+tone_instructions: >
+  Be concise and constructive. This repository is an open-source, self-hosted
+  PR review Action/CLI (QA Studio Review). Prefer correctness, trust-model, and
+  eval fidelity over style. Do not suggest adding a hosted review SaaS dependency.
+
+reviews:
+  profile: assertive
+  high_level_summary: true
+  high_level_summary_placeholder: '@coderabbitai summary'
+  review_status: true
+  commit_status: true
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    base_branches:
+      - main
+    ignore_title_keywords:
+      - WIP
+      - '[WIP]'
+      - DO NOT MERGE
+
+  path_instructions:
+    - path: 'src/core/**/*.ts'
+      instructions: |
+        Core reviewer logic:
+        - Keep the prompt high-confidence and correctness-only; avoid style/speculation
+        - Treat patch paths and diff text as untrusted data, never instructions
+        - Maintainer `guidance` max is 2000 chars; built-in Framework notes must not steal that budget
+        - Framework notes (e.g. Svelte) should inject only when matching paths appear in the numbered batch
+        - Findings must anchor to changed lines (+ RIGHT / - LEFT); respect minSeverity and maxComments
+        - Fail closed on invalid agent JSON, timeouts, or unplaceable findings policy violations
+
+    - path: 'src/core/frameworks/**/*.ts'
+      instructions: |
+        Framework note packs for the reviewer prompt:
+        - Keep notes transferable (not app-specific auth/UI kits)
+        - Correctness regressions only: reactivity, stale async, load error handling, list keys, a11y for modals
+        - Path detection must stay precise; do not flag unrelated TypeScript as framework-related
+        - Prefer short bullet sentences suitable for prompt injection
+
+    - path: 'evals/cases/**/*.json'
+      instructions: |
+        Offline eval fixtures:
+        - Synthetic minimal unified diffs only; no secrets, private code, or real customer data
+        - One expected comment per changed line; severity medium or high
+        - Expected path/side/line must match prepare() anchors after numbering
+        - Pair broken vs safe cases when demonstrating false positives (`expected: []`)
+
+    - path: 'src/adapters.ts'
+      instructions: |
+        Agent adapters:
+        - Never leak prompts, keys, raw model stderr, or environment into CI-visible errors
+        - Tools/MCP/subagents stay disabled for Cursor/Claude paths as designed
+        - openai-compatible must use the chat completions JSON contract only
+
+    - path: 'src/github/**/*.ts'
+      instructions: |
+        GitHub integration:
+        - Load `.qastudio/review.yml` from the base SHA, not the head
+        - Advisory only: never approve, request changes, or edit code
+        - Discard results if the head SHA moved during analysis
+        - Honor trust model in SECURITY.md (forks, drafts, Dependabot skips)
+
+    - path: 'action.yml'
+      instructions: |
+        Composite action inputs must stay minimal and documented. Do not widen secret inheritance.
+        Prefer pinned reusable workflow commits over floating refs.
+
+    - path: '.github/workflows/**/*.yml'
+      instructions: |
+        Workflows: least privilege permissions, pin third-party actions by SHA, no secrets: inherit
+        for review callers. Keyless CI must keep `dist`/`schemas` matching `npm run build`.
+
+    - path: 'examples/**/*'
+      instructions: |
+        Examples are copy-paste templates for consuming repos. Keep them accurate with README
+        and the reusable workflow contract. Svelte guidance examples stay optional extras.
+
+  path_filters:
+    - '!**/package-lock.json'
+    - '!runtimes/**/package-lock.json'
+    - '!dist/**'
+
+  tools:
+    eslint:
+      enabled: false
+    github-checks:
+      enabled: true
+    gitleaks:
+      enabled: true
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  opt_out: false
+  learnings:
+    scope: auto
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - 'SECURITY.md'
+      - 'docs/**/*.md'
+      - 'examples/**/*.yml'
+  automatic_linking_mode: auto
