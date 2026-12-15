@@ -80,6 +80,7 @@ for (const item of cases) {
       `${common}
       exports.Agent={create: async opts=>{
         assert.equal(opts.apiKey,"grok-key");
+        assert.equal(opts.systemPrompt,undefined);
         assert.equal(process.env.ANTHROPIC_API_KEY,undefined);
         assert.deepEqual(opts.tools,[]);
         assert.deepEqual(opts.disallowedTools,["mcp","task"]);
