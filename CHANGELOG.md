@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.1.1 - 2026-12-15
+
+## Upgrade
+
+Consumer repositories pin **commit SHAs** (not floating branches). Update your caller workflow to:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@e77485eb96cbd9c5350f1e758a92d95ab3eb351b
+```
+
+Action steps inside the reusable workflow are pinned to `1411228d868c4793fdcf1915710cf5138b23ddec`.
+
+Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub Actions) to hear about the next pin bump.
+
+## Changes since previous release
+
+- Fix PR review startup failure from unknown reusable secret
+- Improve review progress UX and auto-merge learnings PRs
+
 ## v0.1.0 - 2026-12-15
 
 ## Upgrade
