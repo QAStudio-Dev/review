@@ -106,7 +106,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
     commit_id: string;
     event: string;
     body: string;
-    comments: { path: string; line: number; side: string }[];
+    comments: { path: string; line: number; side: string; body: string }[];
   }[] = [];
   const issueComments: { id: number; user: { login: string }; body: string }[] =
     [];
