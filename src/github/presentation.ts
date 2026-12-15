@@ -126,16 +126,14 @@ export function formatReviewBody(options: {
   return parts.filter(Boolean).join("\n\n");
 }
 
-/** Indeterminate sliding bar for sticky progress comments (no fake %). */
-export function loadingIndicator(elapsedMs = 0, width = 12) {
-  const window = 3;
-  const travel = Math.max(1, width - window);
-  const cycle = travel * 2;
-  const step = Math.floor(Math.max(0, elapsedMs) / 500) % cycle;
-  const offset = step <= travel ? step : cycle - step;
-  let bar = "";
-  for (let i = 0; i < width; i++) {
-    bar += i >= offset && i < offset + window ? "█" : "░";
-  }
-  return `\`${bar}\``;
+/**
+ * Animated spinner for sticky progress comments.
+ * GitHub issue/PR markdown cannot CSS-animate, so we embed a looping GIF.
+ * Heartbeat still rewrites elapsed text; the GIF animates continuously.
+ */
+export const PROGRESS_SPINNER_URL =
+  "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/progress-spinner.gif";
+
+export function loadingIndicator(_elapsedMs = 0) {
+  return `<img src="${PROGRESS_SPINNER_URL}" alt="Working" width="180" height="14" />`;
 }

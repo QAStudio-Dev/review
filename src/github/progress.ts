@@ -58,9 +58,10 @@ export function formatProgressBody(state: ProgressState) {
     title = "Hit a snag";
     detail = `Something went wrong while reviewing \`${short}\`. Check the Actions log for details.`;
   }
+  const media = state.phase === "failed" ? "" : bar;
   return [
     `## QA Studio Review · ${title}`,
-    bar,
+    media,
     detail,
     progressMarker(state.head),
   ]

@@ -94,7 +94,7 @@ test("review body includes merge confidence and stays advisory", () => {
     "Nothing to chew on",
   );
   assert.match(reviewHeadline("Advisory review", 0), /looking clean/);
-  assert.match(loadingIndicator(0), /█|░/);
+  assert.match(loadingIndicator(0), /progress-spinner\.gif/);
   assert.doesNotMatch(loadingIndicator(0), /%/);
 
   const clean = formatReviewBody({

@@ -16,6 +16,7 @@ Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub 
 
 ## Changes since previous release
 
+- Use an animated GIF spinner in sticky progress comments.
 - Clarify learn/adapter network failures in CI logs and wire dogfood learnings auto-merge token.
 - Fix PR review startup failure from unknown reusable secret
 - Improve review progress UX and auto-merge learnings PRs
