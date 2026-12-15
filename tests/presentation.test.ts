@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  codeSpan,
   coverageLine,
   findingComment,
   formatReviewBody,
@@ -13,6 +14,30 @@ import {
 test("escapes model text so markdown and mentions stay inert", () => {
   assert.match(plain("see @admin and **boom**"), /@\u200badmin/);
   assert.match(plain("see @admin and **boom**"), /\\\*\\\*/);
+});
+
+test("code spans keep path punctuation without markdown escapes", () => {
+  assert.equal(codeSpan("price.ts"), "`price.ts`");
+  assert.equal(codeSpan("a`b"), "`` a`b ``");
+  const body = formatReviewBody({
+    summary: "x",
+    findings: [],
+    unplaced: [
+      {
+        path: "price.ts",
+        line: 3,
+        side: "RIGHT",
+        severity: "low",
+        issue: "Maybe",
+        impact: "Small",
+        fix: "Check",
+      },
+    ],
+    coverage: { files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 },
+    dataMarker: "<!-- data -->",
+  });
+  assert.match(body, /Unverified: `price\.ts`:3/);
+  assert.doesNotMatch(body, /price\\\.ts/);
 });
 
 test("finding comments use severity color and clear sections", () => {

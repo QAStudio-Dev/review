@@ -8,6 +8,15 @@ export function plain(text: string) {
     .replace(/([\\`*_{}[\]()<>#+.!|~&-])/g, "\\$1");
 }
 
+/** Path/code for a markdown code span — never run plain() first (escapes go literal). */
+export function codeSpan(text: string) {
+  const cleaned = text.replace(/\s+/g, " ").replace(/@/g, "@\u200b");
+  let fence = "`";
+  while (cleaned.includes(fence)) fence += "`";
+  const pad = fence.length > 1 ? " " : "";
+  return `${fence}${pad}${cleaned}${pad}${fence}`;
+}
+
 const severityLabel = {
   high: "🔴 High",
   medium: "🟠 Medium",
@@ -95,7 +104,7 @@ export function formatReviewBody(options: {
     parts.push("### Couldn’t pin these to a line");
     for (const f of options.unplaced) {
       parts.push(
-        `**Unverified:** \`${plain(f.path)}\`:${f.line}\n\n${findingComment(f)}`,
+        `**Unverified:** ${codeSpan(f.path)}:${f.line}\n\n${findingComment(f)}`,
       );
     }
   }
