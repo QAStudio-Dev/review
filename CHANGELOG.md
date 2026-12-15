@@ -16,6 +16,9 @@ Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub 
 
 ## Changes since previous release
 
+- Replace fake progress percentages with an indeterminate loading indicator.
+- Open learnings on unique `qa-studio/learnings-<pr>-<shortsha>` branches and optionally squash-merge via `learnings_merge_token`.
+- Dogfood `pr-review.yml` wires `learnings_merge_token` only after the reusable workflow pin declares that secret.
 - Resume releases when pins are already current and fix merge diffs.
 - Harden release cutting against missing tags and non-main runs.
 - Address review feedback on pin refresh automation.

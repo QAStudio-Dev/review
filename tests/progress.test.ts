@@ -2,25 +2,26 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ProgressHeartbeat,
-  batchPercent,
   formatProgressBody,
-  phasePercent,
   progressMarker,
 } from "../src/github/progress.js";
+import { loadingIndicator } from "../src/github/presentation.js";
 
 const head = "a".repeat(40);
 
-test("batch percent increases with index inside the model window", () => {
-  assert.equal(batchPercent(1, 4, 0), 5);
-  assert.equal(batchPercent(4, 4, 1), 90);
-  assert.ok(batchPercent(2, 4, 0) > batchPercent(1, 4, 0));
-  assert.ok(batchPercent(3, 4, 0) > batchPercent(2, 4, 0));
+test("loading indicator slides without a percent label", () => {
+  const a = loadingIndicator(0);
+  const b = loadingIndicator(2500);
+  assert.match(a, /^`[█░]+`$/);
+  assert.doesNotMatch(a, /%/);
+  assert.notEqual(a, b);
 });
 
 test("formats sticky progress bodies with marker and phases", () => {
   const loading = formatProgressBody({ head, phase: "loading", files: 3 });
   assert.match(loading, /Gathering the diff/);
   assert.match(loading, /█|░/);
+  assert.doesNotMatch(loading, /\*\*\d+%\*\*/);
   assert.match(loading, new RegExp(progressMarker(head)));
   const batch = formatProgressBody({
     head,
@@ -33,8 +34,11 @@ test("formats sticky progress bodies with marker and phases", () => {
   });
   assert.match(batch, /Reading batch 2 of 4/);
   assert.match(batch, /1m 20s/);
-  assert.equal(phasePercent({ head, phase: "validate" }), 92);
-  assert.equal(phasePercent({ head, phase: "publish" }), 97);
+  assert.doesNotMatch(batch, /\*\*\d+%\*\*/);
+  const validate = formatProgressBody({ head, phase: "validate" });
+  assert.match(validate, /Checking the findings/);
+  const publish = formatProgressBody({ head, phase: "publish" });
+  assert.match(publish, /Posting the review/);
 });
 
 test("heartbeat invokes tick and can be stopped", async () => {

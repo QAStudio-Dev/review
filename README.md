@@ -70,11 +70,11 @@ secrets:
 
 ## Progress
 
-While a review runs, the action posts one sticky PR comment and updates it as work advances: preparing the plan, each model **batch i of N** (with elapsed-time heartbeats during a long call), validating, then publishing. Percent tracks review batches, not the analyze/publish job split. The comment is deleted when the advisory review is posted. Progress updates use the GitHub token in the action process only; they never include model output or the provider key.
+While a review runs, the action posts one sticky PR comment and updates it as work advances: preparing the plan, each model **batch i of N** (with elapsed-time heartbeats during a long call), validating, then publishing. The comment shows an indeterminate loading bar plus phase text and elapsed time — not a percent estimate (model calls have no reliable completion signal). The comment is deleted when the advisory review is posted. Progress updates use the GitHub token in the action process only; they never include model output or the provider key.
 
 ## Repo learnings (opt-in)
 
-Learnings are markdown notes in the **consumer git repo** under `.qastudio/learnings/`. They are not model training and not a cloud memory service. With `enable_learnings: true`, analyze loads active files from the **base** revision and injects a bounded “Repo learnings” section into the prompt (path-matched when possible). With `enable_learnings_pr: true`, a merged same-repository PR can open or update a follow-up PR on branch `qa-studio/learnings` that only changes those files. Keep both flags `false` until you have refreshed action/workflow pins per [docs/release.md](docs/release.md). # pragma: allowlist secret
+Learnings are markdown notes in the **consumer git repo** under `.qastudio/learnings/`. They are not model training and not a cloud memory service. With `enable_learnings: true`, analyze loads active files from the **base** revision and injects a bounded “Repo learnings” section into the prompt (path-matched when possible). With `enable_learnings_pr: true`, a merged same-repository PR can open a follow-up PR on a unique branch `qa-studio/learnings-<pr>-<shortsha>` that only changes those files. Pass optional secret `learnings_merge_token` (a token whose identity differs from `github.token`, e.g. `PIN_REFRESH_TOKEN` with Contents + Pull requests write) to squash-merge that PR automatically; without it the PR stays open for a human. Keep both flags off until you have refreshed action/workflow pins per [docs/release.md](docs/release.md).
 
 Example learning file:
 
@@ -97,7 +97,7 @@ Do not flag `percent || 10` when domain docs treat explicit zero as valid.
 Prefer `??` only when the change is unintentional.
 ```
 
-Limits enforced in code: at most 50 files considered, 2 KiB body per file, 8 KiB total injected into the prompt. Invalid files are skipped. Enabling `enable_learnings_pr` needs `contents: write` on the caller job (see [examples/review.yml](examples/review.yml)) and the repository setting **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests** (off by default on many new repos). Job write permissions alone are not enough for `POST /pulls`.
+Limits enforced in code: at most 50 files considered, 2 KiB body per file, 8 KiB total injected into the prompt. Invalid files are skipped. Enabling `enable_learnings_pr` needs `contents: write` on the caller job (see [examples/review.yml](examples/review.yml)) and the repository setting **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests** (off by default on many new repos). Job write permissions alone are not enough for `POST /pulls`. Auto-merge via `learnings_merge_token` needs that token to have Contents + Pull requests write and enough access to squash-merge under your branch protection rules.
 
 ## Forks and reruns
 
