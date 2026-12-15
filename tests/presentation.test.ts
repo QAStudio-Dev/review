@@ -36,7 +36,7 @@ test("code spans keep path punctuation without markdown escapes", () => {
     coverage: { files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 },
     dataMarker: "<!-- data -->",
   });
-  assert.match(body, /Unverified: `price\.ts`:3/);
+  assert.match(body, /\*\*Unverified:\*\* `price\.ts`:3/);
   assert.doesNotMatch(body, /price\\\.ts/);
 });
 
