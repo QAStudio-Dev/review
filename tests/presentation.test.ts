@@ -50,12 +50,12 @@ test("finding comments use severity color and clear sections", () => {
     impact: "Customers get 10% off by accident.",
     fix: "Use nullish coalescing.",
   });
-  assert.match(body, /🟠 Medium/);
+  assert.match(body, /🟠 Medium · resolve before merge/);
   assert.match(body, /Why it matters/);
   assert.match(body, /Suggested fix/);
 });
 
-test("review body is warmer than a bare status line", () => {
+test("review body includes merge confidence and stays advisory", () => {
   const body = formatReviewBody({
     summary: "Touches pricing.",
     findings: [
@@ -80,7 +80,11 @@ test("review body is warmer than a bare status line", () => {
   });
   assert.match(body, /Partial pass/);
   assert.match(body, /1 thing to double-check/);
+  assert.match(body, /Merge confidence/);
+  assert.match(body, /High risk/);
+  assert.match(body, /incomplete/);
   assert.match(body, /Advisory only/);
+  assert.match(body, /not a GitHub approval/);
   assert.match(
     coverageLine({ files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 }),
     /1\*\* file/,
@@ -91,4 +95,14 @@ test("review body is warmer than a bare status line", () => {
   );
   assert.match(reviewHeadline("Advisory review", 0), /looking clean/);
   assert.match(progressBar(50), /50%/);
+
+  const clean = formatReviewBody({
+    summary: "Safe rename.",
+    findings: [],
+    unplaced: [],
+    coverage: { files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 },
+    dataMarker: "<!-- data -->",
+  });
+  assert.match(clean, /Low risk/);
+  assert.match(clean, /looking merge-ready/);
 });

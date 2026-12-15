@@ -1,4 +1,8 @@
 import type { Finding } from "../core/contract.js";
+import {
+  assessMergeConfidence,
+  formatMergeConfidence,
+} from "./merge-confidence.js";
 
 // Model output is plain text. Do not create mentions, task lists or embeds.
 export function plain(text: string) {
@@ -18,8 +22,8 @@ export function codeSpan(text: string) {
 }
 
 const severityLabel = {
-  high: "🔴 High",
-  medium: "🟠 Medium",
+  high: "🔴 High · resolve before merge",
+  medium: "🟠 Medium · resolve before merge",
   low: "🟡 Low",
 } as const;
 
@@ -95,9 +99,15 @@ export function formatReviewBody(options: {
 }) {
   const status = reviewStatus(options.coverage);
   const count = options.findings.length + options.unplaced.length;
+  const confidence = assessMergeConfidence({
+    findings: options.findings,
+    unplaced: options.unplaced,
+    coverage: options.coverage,
+  });
   const parts = [
     reviewHeadline(status, count),
     `> ${plain(options.summary)}`,
+    formatMergeConfidence(confidence),
     coverageLine(options.coverage),
   ];
   if (options.unplaced.length) {
@@ -110,7 +120,7 @@ export function formatReviewBody(options: {
   }
   parts.push(
     "---",
-    "_Advisory only — I never approve or request changes. Your keys, your agent._",
+    "_Advisory only — I never approve or request changes. Merge confidence is guidance, not a GitHub approval. Your keys, your agent._",
     options.dataMarker,
   );
   return parts.filter(Boolean).join("\n\n");
