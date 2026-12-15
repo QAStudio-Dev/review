@@ -31,7 +31,7 @@ const request = {
 };
 
 test("timeout parsing and sanitized agent failure reasons", () => {
-  assert.equal(parseTimeoutMs(""), 1200000);
+  assert.equal(parseTimeoutMs(""), 1800000);
   assert.equal(parseTimeoutMs("450000"), 450000);
   assert.equal(parseTimeoutMs("3600000"), 3600000);
   assert.throws(() => parseTimeoutMs("100"), /timeout_ms must be/);

@@ -24,8 +24,8 @@ inputs:
   results:
     description: Path to custom agent reply file
   timeout_ms:
-    description: Per-request agent budget in milliseconds (30000–3600000, default 1200000)
-    default: "1200000"
+    description: Per-request agent budget in milliseconds (30000–3600000, default 1800000)
+    default: "1800000"
   enable_learnings:
     description: Load .qastudio/learnings from the PR base into the analyze prompt
     default: "false" # pragma: allowlist secret
