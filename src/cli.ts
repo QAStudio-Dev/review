@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { readConfig, schema, type Adapter } from "./core/contract.js";
 import { analyze, fromDiff, prepare } from "./core/review.js";
+import { createAdapter, installRuntime } from "./adapters.js";
 
 async function main() {
   const { values } = parseArgs({
@@ -10,6 +11,10 @@ async function main() {
       config: { type: "string" },
       diff: { type: "string" },
       results: { type: "string" },
+      install: { type: "string" },
+      adapter: { type: "string" },
+      model: { type: "string" },
+      "base-url": { type: "string" },
       help: { type: "boolean", short: "h" },
       schema: { type: "boolean" },
     },
@@ -19,15 +24,31 @@ async function main() {
   git diff | qa-review                         Preview numbered requests offline
   qa-review --diff patch.diff --config rules.yml
   qa-review --results replies.json < patch.diff  Replay one response per request
+  qa-review --install cursor                   Install pinned agent runtime
+  qa-review --adapter cursor --model MODEL < patch.diff
+  qa-review --adapter openai-compatible --model MODEL [--base-url URL]
   qa-review --schema                           Print response JSON Schema`);
     return;
   }
   if (values.schema) return schema;
+  if (values.install) return installRuntime(values.install);
   const config = readConfig(
     values.config ? readFileSync(values.config, "utf8") : "",
   );
   const diff = readFileSync(values.diff ?? 0, "utf8");
   const plan = prepare(fromDiff(diff), config);
+  if (values.adapter) {
+    if (values.results) throw Error("Choose either --results or --adapter.");
+    const adapter = createAdapter(
+      values.adapter,
+      values.model ?? "",
+      values["base-url"],
+    );
+    return {
+      coverage: plan.coverage,
+      ...(await analyze(plan, config, adapter)),
+    };
+  }
   if (!values.results)
     return {
       coverage: plan.coverage,
