@@ -1,0 +1,79 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readConfig, type Finding } from "../src/core/contract.js";
+import {
+  anchorsFromPlan,
+  carryForward,
+  extractReviewData,
+  formatPriorFindings,
+  priorFindingsFromData,
+} from "../src/core/memory.js";
+import { fromDiff, prepare, type Report } from "../src/core/review.js";
+import { reviewDataMarker } from "../src/github/client.js";
+
+const config = readConfig();
+const bug: Finding = {
+  path: "new.ts",
+  line: 9,
+  side: "RIGHT",
+  severity: "medium",
+  issue: "Wrong result",
+  impact: "Bad output",
+  fix: "Restore",
+};
+
+test("formats and bounds prior findings for the prompt", () => {
+  const text = formatPriorFindings([bug, { ...bug, issue: "Other" }]);
+  assert.match(text, /^1\. \[medium\] new\.ts:9 RIGHT/);
+  assert.match(text, /\n2\. \[medium\]/);
+  assert.equal(formatPriorFindings([]), "");
+});
+
+test("extracts review data marker payloads", () => {
+  const payload = Buffer.from(
+    JSON.stringify({
+      summary: "Earlier",
+      findings: [bug],
+      unplaced: [],
+    }),
+  ).toString("base64");
+  const body = `## Review\n\n${reviewDataMarker(payload)}`;
+  const data = extractReviewData(body);
+  assert.equal(data?.summary, "Earlier");
+  assert.deepEqual(priorFindingsFromData(data), [bug]);
+  assert.equal(extractReviewData("no marker"), null);
+});
+
+test("carry-forward keeps open placeable priors and drops resolved or unplaceable", () => {
+  const diff = `diff --git a/old.ts b/new.ts
+--- a/old.ts
++++ b/new.ts
+@@ -10,2 +9,2 @@
+-old
++new
+ context
+`;
+  const publishPlan = prepare(fromDiff(diff), config);
+  const anchors = anchorsFromPlan(publishPlan);
+  assert.ok(anchors.has(JSON.stringify(["new.ts", "RIGHT", 9])));
+
+  const report: Report = {
+    summary: "Incremental",
+    findings: [],
+    unplaced: [],
+  };
+  const stillOpen = carryForward(report, [bug], [], anchors, config);
+  assert.deepEqual(stillOpen.findings, [bug]);
+
+  const fixed = carryForward(report, [bug], [1], anchors, config);
+  assert.deepEqual(fixed.findings, []);
+
+  const gone = carryForward(
+    report,
+    [{ ...bug, line: 99 }],
+    [],
+    anchors,
+    config,
+  );
+  assert.deepEqual(gone.findings, []);
+});

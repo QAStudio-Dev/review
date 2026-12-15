@@ -97,6 +97,10 @@ Same-repository PRs run on open, reopen, new commits, ready-for-review and (for 
 2. With write access, choose **Actions → PR review → Run workflow** on the default branch. Enter the PR number and lowercase SHA.
 3. A new push needs new approval. If the revision changes during analysis, results are discarded. Rerunning an already reviewed head skips another review.
 
+### Per-PR memory on new commits
+
+When a later push lands on a PR that already has a QA Studio review, the next run reloads that earlier review’s findings (from the `qa-studio-review-data` marker) and analyzes only the incremental compare from the last reviewed head SHA to the new head. Still-open findings that remain commentable on the full `base...head` diff are carried forward; findings the model marks as fixed are dropped. If the prior SHA is gone (rebase/force-push), the run falls back to a full `base...head` review and still includes the prior findings text when available. This memory stays on the PR — it is not written to the `review` repo and is separate from opt-in repo learnings under `.qastudio/learnings/`.
+
 GitHub's general approval for running a fork workflow is not this approval. Do not enable sending repository secrets to fork workflows.
 
 ## Review policy

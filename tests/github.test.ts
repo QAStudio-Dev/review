@@ -204,6 +204,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   async function run(mode: string, report = "", auto = false) { // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
+    // pragma: allowlist secret
     writeFileSync(eventFile, JSON.stringify(auto ? event : manual));
     writeFileSync(output, "");
     const { stdout } = await promisify(execFile)(
@@ -265,6 +266,177 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   assert.match(reviews[0].comments[0].body, /Medium/);
   assert.match(reviews[0].body, /qa-studio-review-data:/);
   assert.equal(issueComments.length, 0);
+});
+
+test("re-review uses prior findings and incremental compare; missing prior SHA falls back", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-incr-"));
+  const fixture = JSON.parse(
+    readFileSync("evals/cases/zero-discount.json", "utf8"),
+  );
+  const priorHead = head;
+  const nextHead = "d".repeat(40);
+  const priorFinding = fixture.expected[0];
+  const pr = {
+    ...structuredClone(fork),
+    head: { sha: nextHead, repo: repository },
+    changed_files: 1,
+  };
+  const reviews: {
+    commit_id: string;
+    user?: { login: string };
+    body: string;
+    comments?: object[];
+  }[] = [
+    {
+      commit_id: priorHead,
+      user: { login: "github-actions[bot]" },
+      body: `## QA Studio Review\n\n<!-- qa-studio-review:${priorHead} -->\n\n<!-- qa-studio-review-data:${Buffer.from(
+        JSON.stringify({
+          summary: "Earlier review",
+          findings: [priorFinding],
+          unplaced: [],
+        }),
+      ).toString("base64")} -->`,
+    },
+  ];
+  const prompts: string[] = [];
+  let compares: string[] = [];
+  let missingPrior = false; // pragma: allowlist secret
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const send = (value: unknown) => res.end(JSON.stringify(value));
+    if (url === "/v1/chat/completions") {
+      prompts.push(body);
+      return send({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                summary: "Incremental pass",
+                findings: [],
+                resolved: [1],
+              }),
+            },
+          },
+        ],
+      });
+    }
+    if (url === "/pulls/3") return send(pr);
+    if (url.startsWith("/pulls/3/reviews?")) return send(reviews);
+    if (url === "/pulls/3/reviews" && req.method === "POST") {
+      reviews.push({
+        ...JSON.parse(body),
+        user: { login: "github-actions[bot]" },
+      });
+      return send({});
+    }
+    if (url === `/contents/.qastudio/review.yml?ref=${base}`)
+      return send({
+        encoding: "base64",
+        content: Buffer.from("guidance: Be careful\n").toString("base64"),
+      });
+    if (url.startsWith(`/contents/.qastudio/learnings`)) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (url.startsWith("/compare/")) {
+      compares.push(url);
+      if (missingPrior && url.includes(`${priorHead}...`)) {
+        res.writeHead(404).end();
+        return;
+      }
+      return send({
+        files: [
+          {
+            filename: "price.ts",
+            changes: 2,
+            patch: fixture.diff.slice(fixture.diff.indexOf("@@")),
+          },
+        ],
+      });
+    }
+    if (url.startsWith("/issues/")) {
+      if (req.method === "DELETE") return res.writeHead(204).end();
+      return send([]);
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const api = `http://127.0.0.1:${address.port}`;
+  const output = join(dir, "output");
+  const eventFile = join(dir, "event.json");
+  const autoEvent = {
+    repository,
+    number: 3,
+    pull_request: pr,
+  };
+  async function run(mode: string, report = "") {
+    writeFileSync(eventFile, JSON.stringify(autoEvent));
+    writeFileSync(output, "");
+    await promisify(execFile)(process.execPath, ["dist/action.mjs"], {
+      env: {
+        GITHUB_API_URL: api,
+        GITHUB_OUTPUT: output,
+        GITHUB_REF: ref,
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_EVENT_NAME: "pull_request",
+        INPUT_MODE: mode,
+        INPUT_TOKEN: mode === "publish" ? "write" : "read",
+        INPUT_REPORT: report,
+        INPUT_ADAPTER: "openai-compatible",
+        INPUT_BASE_URL: api + "/v1",
+        INPUT_MODEL: "fake",
+        INPUT_REVIEW_API_KEY: mode === "analyze" ? "model-only" : "",
+      },
+    });
+    return readFileSync(output, "utf8")
+      .trim()
+      .replace(/^report=/, "");
+  }
+
+  compares = [];
+  const report = await run("analyze");
+  assert.ok(
+    compares.some((u) => u.includes(`${priorHead}...${nextHead}`)),
+    "uses incremental compare",
+  );
+  assert.ok(
+    compares.some((u) => u.includes(`${base}...${nextHead}`)),
+    "still loads full PR compare for publish anchors",
+  );
+  assert.match(prompts[0]!, /Prior findings on this PR/);
+  assert.match(prompts[0]!, /incremental since the previous review/);
+  assert.match(prompts[0]!, /A discount of zero/);
+  const decoded = JSON.parse(Buffer.from(report, "base64").toString());
+  assert.deepEqual(decoded.report.findings, []);
+  await run("publish", report);
+  assert.equal(reviews.length, 2);
+
+  // Rebase / missing prior SHA: fall back to full base...head with prior text.
+  missingPrior = true;
+  compares = [];
+  prompts.length = 0;
+  const rebaseHead = "e".repeat(40);
+  pr.head.sha = rebaseHead;
+  reviews.length = 1;
+  const fallback = await run("analyze");
+  assert.ok(compares.some((u) => u.includes(`${base}...${rebaseHead}`)));
+  assert.ok(
+    compares.some((u) => u.includes(`${priorHead}...${rebaseHead}`)),
+    "attempts incremental compare before falling back",
+  );
+  assert.match(prompts[0]!, /Prior findings on this PR/);
+  assert.doesNotMatch(prompts[0]!, /incremental since the previous review/);
+  assert.ok(fallback);
 });
 
 test("learn mode dry-run skips empty curator changes and writes only learnings paths", async (t) => {
@@ -412,6 +584,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     }),
   );
   async function runLearn(dry = false) { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
     writeFileSync(output, "");

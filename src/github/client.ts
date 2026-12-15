@@ -1,11 +1,12 @@
-import { readConfig } from "../core/contract.js";
+import { readConfig, type Finding } from "../core/contract.js";
 import {
   LEARNINGS_DIR,
   MAX_LEARNING_FILES,
   parseLearningFiles,
   type Learning,
 } from "../core/learnings.js";
-import { fromDiff, prepare } from "../core/review.js";
+import { extractReviewData, priorFindingsFromData } from "../core/memory.js";
+import { fromDiff, prepare, type Plan } from "../core/review.js";
 import {
   formatProgressBody,
   progressMarker,
@@ -246,6 +247,69 @@ export class GitHub {
     return parseLearningFiles(entries);
   }
 
+  /** Latest prior QA Studio review on this PR (not the current head). */
+  async priorReview(): Promise<{
+    sha: string;
+    findings: Finding[];
+    summary: string;
+  } | null> {
+    let latest: Previous | null = null;
+    for (let page = 1; ; page++) {
+      const reviews = await this.request<Previous[]>(
+        `${this.path}/reviews?per_page=100&page=${page}`,
+      );
+      for (const review of reviews) {
+        if (
+          review.user?.login === "github-actions[bot]" &&
+          /^[a-f0-9]{40}$/.test(review.commit_id) &&
+          review.commit_id !== this.target.head &&
+          review.body?.includes(`<!-- qa-studio-review:${review.commit_id} -->`)
+        ) {
+          latest = review;
+        }
+      }
+      if (reviews.length < 100) break;
+    }
+    if (!latest) return null;
+    const data = extractReviewData(latest.body);
+    return {
+      sha: latest.commit_id,
+      findings: priorFindingsFromData(data),
+      summary: data?.summary ?? "",
+    };
+  }
+
+  private planFromCompare(
+    files: Change[],
+    config: ReturnType<typeof readConfig>,
+    learnings: Learning[],
+    memory: { prior: Finding[]; incremental: boolean },
+    changedFiles: number,
+  ): Plan {
+    const plan = prepare(
+      files.map((f) => {
+        const chunks = fromDiff(f.patch ?? "")[0]?.chunks ?? [];
+        const count = chunks.reduce(
+          (n, c) =>
+            n +
+            c.changes.filter(
+              (l) => l.type !== "normal" && !l.content.startsWith("\\"),
+            ).length,
+          0,
+        );
+        return { path: f.filename, chunks: count === f.changes ? chunks : [] };
+      }),
+      config,
+      learnings,
+      memory,
+    );
+    if (!memory.incremental) {
+      plan.coverage.skippedFiles += Math.max(0, changedFiles - files.length);
+      plan.coverage.files = changedFiles;
+    }
+    return plan;
+  }
+
   async load(options: { enableLearnings?: boolean } = {}) {
     const pr = await this.fresh();
     if (await this.reviewed()) return null;
@@ -262,30 +326,55 @@ export class GitHub {
     const learnings = options.enableLearnings
       ? await this.loadLearnings(base)
       : [];
+    const prior = await this.priorReview();
     // Unlike pulls/:id/files this comparison can't move to an unapproved head.
-    const { files } = await this.request<{ files: Change[] }>(
+    const full = await this.request<{ files: Change[] }>(
       `/compare/${base}...${this.target.head}?per_page=1`,
     );
-    if (!Array.isArray(files)) throw Error("Missing comparison data.");
-    const plan = prepare(
-      files.map((f) => {
-        const chunks = fromDiff(f.patch ?? "")[0]?.chunks ?? [];
-        const count = chunks.reduce(
-          (n, c) =>
-            n +
-            c.changes.filter(
-              (l) => l.type !== "normal" && !l.content.startsWith("\\"),
-            ).length,
-          0,
-        );
-        return { path: f.filename, chunks: count === f.changes ? chunks : [] };
-      }),
+    if (!Array.isArray(full.files)) throw Error("Missing comparison data.");
+    const publishPlan = this.planFromCompare(
+      full.files,
       config,
       learnings,
+      { prior: [], incremental: false }, // pragma: allowlist secret
+      pr.changed_files,
     );
-    plan.coverage.skippedFiles += Math.max(0, pr.changed_files - files.length);
-    plan.coverage.files = pr.changed_files;
-    return { plan, config, base, head: this.target.head, learnings };
+
+    let incremental = false; // pragma: allowlist secret
+    let analyzeFiles = full.files;
+    if (prior) {
+      const delta = await this.request<{ files: Change[] } | null>(
+        `/compare/${prior.sha}...${this.target.head}?per_page=1`,
+        { optional: true },
+      );
+      if (Array.isArray(delta?.files)) {
+        analyzeFiles = delta.files;
+        incremental = true;
+      }
+    }
+
+    const plan = this.planFromCompare(
+      analyzeFiles,
+      config,
+      learnings,
+      {
+        prior: prior?.findings ?? [],
+        incremental,
+      },
+      pr.changed_files,
+    );
+
+    return {
+      plan,
+      publishPlan,
+      config,
+      base,
+      head: this.target.head,
+      learnings,
+      prior: prior?.findings ?? [],
+      incremental,
+      lastReviewedSha: prior?.sha ?? null,
+    };
   }
 
   async post(base: string, body: string, comments: object[]) {

@@ -25,6 +25,8 @@ const request = {
   version: 1 as const,
   guidance: "",
   learnings: "",
+  priorFindings: "",
+  incremental: false, // pragma: allowlist secret
   diff: "patch",
 };
 

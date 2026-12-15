@@ -12,11 +12,11 @@ export async function review(
   snapshot: Snapshot,
   adapter: Adapter,
 ) {
-  const { plan, config, head, base } = snapshot;
+  const { plan, publishPlan, config, head, base } = snapshot;
   await client.upsertProgress({
     head,
     phase: "loading",
-    files: plan.coverage.files,
+    files: publishPlan.coverage.files,
     skippedHunks: plan.coverage.skippedHunks,
   });
   let heartbeat: ProgressHeartbeat | undefined;
@@ -73,6 +73,10 @@ export async function review(
         return adapter(request);
       },
       onProgress,
+      {
+        prior: snapshot.prior,
+        publishPlan: snapshot.publishPlan,
+      },
     );
     return Buffer.from(JSON.stringify({ base, head, report })).toString(
       "base64",
@@ -91,17 +95,18 @@ export async function publish(
   snapshot: Snapshot,
   encoded: string,
 ) {
-  const { plan, config, head, base } = snapshot;
+  const { plan, publishPlan, config, head, base } = snapshot;
   await client.upsertProgress({
     head,
     phase: "publish",
-    files: plan.coverage.files,
-    skippedHunks: plan.coverage.skippedHunks,
+    files: publishPlan.coverage.files,
+    skippedHunks: publishPlan.coverage.skippedHunks,
   });
   const data = JSON.parse(Buffer.from(encoded, "base64").toString());
   if (data.head !== head || data.base !== base)
     throw Error("Stale review report.");
-  const report = validateReport(data.report, plan, config);
+  // Validate placement against the full PR diff so carried findings can post.
+  const report = validateReport(data.report, publishPlan, config);
   const payload = Buffer.from(
     JSON.stringify({
       summary: report.summary,
@@ -113,7 +118,13 @@ export async function publish(
     summary: report.summary,
     findings: report.findings,
     unplaced: report.unplaced,
-    coverage: plan.coverage,
+    coverage: {
+      ...publishPlan.coverage,
+      requests: plan.coverage.requests,
+      skippedHunks:
+        publishPlan.coverage.skippedHunks +
+        (snapshot.incremental ? plan.coverage.skippedHunks : 0),
+    },
     dataMarker: reviewDataMarker(payload),
   });
   const comments = report.findings.map((f) => ({
