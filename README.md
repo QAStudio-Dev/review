@@ -13,18 +13,21 @@ An open-source CodeRabbit-style PR reviewer you run yourself: your coding agent,
    - Prefer a **personal** fine-grained key for a solo setup, or an Enterprise **service account** key for shared CI (Team settings → API Keys → Service Accounts).
    - Create the key (**New API Key** / **Create API key**). For personal keys, include permission to sign in to the Grok Build CLI and SDK (run agents). Copy the secret once — it is not shown again.
    - In the repository you want reviewed, open **Settings → Secrets and variables → Actions**. Add a repository secret named `GROK_BUILD_API_KEY` with that value.
-2. After a [release pin update](docs/release.md) that includes the `grok` adapter, copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Grok Build model ID your account supports. Commit the workflow to the default branch. Until those pins land, do not copy the example for `adapter: grok` — the currently published pins still resolve to the previous adapter table — and use the local CLI from this checkout instead.
+2. Copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Grok Build model ID your account supports. Commit the workflow to the default branch. The example defaults to `grok-4.7` with a 20-minute per-request budget.
 3. Open a non-draft PR from a branch in the same repository. Under **Actions → PR review**, check analysis and publishing. Results appear in the PR conversation and on changed lines.
 
-The example's provider settings (after pins include `grok`) are:
+The example's provider settings are:
 
 ```yaml
 with:
   adapter: grok
-  model: composer-2.5
+  model: grok-4.7
+  timeout_ms: "1200000" # optional; per-request ms (30s–60m, default 20m)
 secrets:
   review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
 ```
+
+`timeout_ms` is set per repository in that caller workflow (or via `--timeout-ms` on the CLI). It caps each agent batch, not the whole job; large PRs may run several batches, so keep the reusable workflow's analyze `timeout-minutes` above `timeout_ms × maxRequests`.
 
 The [Grok Build TypeScript SDK](https://docs.grok.com/build/agents-window/sdk/typescript) runs on the runner with built-in tools, MCP and subagents disabled. The published npm package is still `@cursor/sdk`; this action uses the `grok` adapter and `GROK_BUILD_API_KEY`, and passes the secret through the SDK `apiKey` option. Grok Build hosts inference; no open editor or Bugbot installation is needed. Model usage and GitHub runner time can incur charges. Only enable automatic reviews where branch writers are trusted. Read [the trust model](SECURITY.md) before enabling secrets.
 
@@ -98,7 +101,7 @@ For a real review, set the corresponding key in your environment first. Install 
 ```sh
 export GROK_BUILD_API_KEY=…   # same secret as the Actions workflow
 node dist/cli.mjs --install grok
-git diff --cached | node dist/cli.mjs --adapter grok --model composer-2.5
+git diff --cached | node dist/cli.mjs --adapter grok --model grok-4.7
 ```
 
 Use `--diff patch.diff` to read a file, `--config path/to/rules.yml` to apply local policy explicitly, or `--help` for all options. The package exposes `qa-review` when installed. Local runs never post to GitHub.

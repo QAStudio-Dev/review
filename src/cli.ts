@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { readConfig, schema, type Adapter } from "./core/contract.js";
 import { analyze, fromDiff, prepare } from "./core/review.js";
-import { createAdapter, installRuntime } from "./adapters.js";
+import { createAdapter, installRuntime, parseTimeoutMs } from "./adapters.js";
 
 async function main() {
   const { values } = parseArgs({
@@ -15,6 +15,7 @@ async function main() {
       adapter: { type: "string" },
       model: { type: "string" },
       "base-url": { type: "string" },
+      "timeout-ms": { type: "string" },
       help: { type: "boolean", short: "h" },
       schema: { type: "boolean" },
     },
@@ -27,6 +28,7 @@ async function main() {
   qa-review --install grok                     Install pinned agent runtime
   qa-review --adapter grok --model MODEL < patch.diff
   qa-review --adapter openai-compatible --model MODEL [--base-url URL]
+  qa-review --timeout-ms MS                    Per-request agent budget (default 1200000)
   qa-review --schema                           Print response JSON Schema`);
     return;
   }
@@ -43,6 +45,9 @@ async function main() {
       values.adapter,
       values.model ?? "",
       values["base-url"],
+      undefined,
+      undefined,
+      parseTimeoutMs(values["timeout-ms"]),
     );
     return {
       coverage: plan.coverage,

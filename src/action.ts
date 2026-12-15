@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createAdapter, installRuntime } from "./adapters.js";
+import { createAdapter, installRuntime, parseTimeoutMs } from "./adapters.js";
 import { GitHub, target } from "./github/client.js";
 import { publish, review } from "./github/review.js";
 import type { Adapter } from "./core/contract.js";
@@ -31,7 +31,14 @@ async function main() {
     return;
   }
   console.log("Review coverage:", snapshot.plan.coverage);
-  if (mode === "publish") return publish(client, snapshot, input("report"));
+  if (mode === "publish") {
+    const report = input("report");
+    if (!report) {
+      console.log("Skipped: no report to publish.");
+      return;
+    }
+    return publish(client, snapshot, report);
+  }
   if (mode === "prepare") {
     await client.fresh(snapshot.base);
     const path = join(env.RUNNER_TEMP!, "qa-requests.json");
@@ -64,6 +71,8 @@ async function main() {
       input("model"),
       input("base_url"),
       input("review_api_key"),
+      undefined,
+      parseTimeoutMs(input("timeout_ms")),
     );
   } else throw Error("Unknown review mode.");
   output("report", await review(client, snapshot, adapter));

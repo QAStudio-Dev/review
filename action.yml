@@ -14,6 +14,7 @@ inputs:
     default: grok
   model:
     description: Model ID supported by the chosen agent
+    default: grok-4.7
   review_api_key:
     description: Provider credential for analysis only
   base_url:
@@ -22,6 +23,9 @@ inputs:
     description: Encoded output of analyze or collect
   results:
     description: Path to custom agent reply file
+  timeout_ms:
+    description: Per-request agent budget in milliseconds (30000–3600000, default 1200000)
+    default: "1200000"
 outputs:
   report:
     description: Revision-bound findings for the publish job
