@@ -31,7 +31,7 @@ export function cliSpec(name: string, model: string, text: string) {
     return {
       command: process.execPath,
       args: [join(runtimes, "cursor/agent.mjs")],
-      input: JSON.stringify({ model, prompt: text, schema }),
+      input: JSON.stringify({ model, prompt: text }),
     };
   return {
     command: join(runtimes, "claude-code/node_modules/.bin/claude"),

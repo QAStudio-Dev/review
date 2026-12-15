@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import {createRequire as _createRequire} from "node:module"; const require=_createRequire(import.meta.url);
-import{a as n,b as p,c as l,d as f,e as c,f as u,h as i}from"./shared-CXHUSPFF.mjs";import{readFileSync as o}from"node:fs";import{parseArgs as m}from"node:util";async function h(){let{values:e}=m({options:{config:{type:"string"},diff:{type:"string"},results:{type:"string"},install:{type:"string"},adapter:{type:"string"},model:{type:"string"},"base-url":{type:"string"},help:{type:"boolean",short:"h"},schema:{type:"boolean"}}});if(e.help){console.log(`QA Studio Review
+import{a as n,b as p,c as l,d as f,e as c,f as u,h as i}from"./shared-SKAPEOSE.mjs";import{readFileSync as o}from"node:fs";import{parseArgs as m}from"node:util";async function h(){let{values:e}=m({options:{config:{type:"string"},diff:{type:"string"},results:{type:"string"},install:{type:"string"},adapter:{type:"string"},model:{type:"string"},"base-url":{type:"string"},help:{type:"boolean",short:"h"},schema:{type:"boolean"}}});if(e.help){console.log(`QA Studio Review
   git diff | qa-review                         Preview numbered requests offline
   qa-review --diff patch.diff --config rules.yml
   qa-review --results replies.json < patch.diff  Replay one response per request
