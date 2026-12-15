@@ -7,7 +7,7 @@ on:
         default: grok
       model:
         type: string
-        required: true
+        default: grok-4.7
       base_url:
         type: string
         default: ""

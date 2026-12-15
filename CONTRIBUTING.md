@@ -28,7 +28,7 @@ For an **optional paid** comparison, inspect the cases and code first, install t
 
 ```sh
 node dist/cli.mjs --install grok
-npm run eval -- --live --adapter grok --model composer-2.5
+npm run eval -- --live --adapter grok --model grok-4.7
 ```
 
 Use the same adapter flags as the CLI. Compare runs using the same case set. The score matches path, side and line; a wrong diagnosis on the right line can still count as a match. Read the issues before drawing conclusions. Usage is reported only when returned by the provider; the tool reports how many batches supplied token counts. Don't post raw transcripts.

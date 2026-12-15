@@ -13,7 +13,7 @@ An open-source CodeRabbit-style PR reviewer you run yourself: your coding agent,
    - Prefer a **personal** fine-grained key for a solo setup, or an Enterprise **service account** key for shared CI (Team settings → API Keys → Service Accounts).
    - Create the key (**New API Key** / **Create API key**). For personal keys, include permission to sign in to the Grok Build CLI and SDK (run agents). Copy the secret once — it is not shown again.
    - In the repository you want reviewed, open **Settings → Secrets and variables → Actions**. Add a repository secret named `GROK_BUILD_API_KEY` with that value.
-2. Copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Grok Build model ID your account supports. Commit the workflow to the default branch. Prefer `composer-2.5` unless you raise `timeout_ms` for slower models.
+2. Copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Grok Build model ID your account supports. Commit the workflow to the default branch. The example defaults to `grok-4.7`; raise `timeout_ms` if a model regularly approaches the per-request budget.
 3. Open a non-draft PR from a branch in the same repository. Under **Actions → PR review**, check analysis and publishing. Results appear in the PR conversation and on changed lines.
 
 The example's provider settings are:
@@ -21,7 +21,7 @@ The example's provider settings are:
 ```yaml
 with:
   adapter: grok
-  model: composer-2.5
+  model: grok-4.7
 secrets:
   review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
 ```
@@ -98,7 +98,7 @@ For a real review, set the corresponding key in your environment first. Install 
 ```sh
 export GROK_BUILD_API_KEY=…   # same secret as the Actions workflow
 node dist/cli.mjs --install grok
-git diff --cached | node dist/cli.mjs --adapter grok --model composer-2.5
+git diff --cached | node dist/cli.mjs --adapter grok --model grok-4.7
 ```
 
 Use `--diff patch.diff` to read a file, `--config path/to/rules.yml` to apply local policy explicitly, or `--help` for all options. The package exposes `qa-review` when installed. Local runs never post to GitHub.

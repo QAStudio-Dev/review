@@ -14,6 +14,7 @@ inputs:
     default: grok
   model:
     description: Model ID supported by the chosen agent
+    default: grok-4.7
   review_api_key:
     description: Provider credential for analysis only
   base_url:

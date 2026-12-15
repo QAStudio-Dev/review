@@ -33,6 +33,6 @@ jobs:
     uses: qastudio-dev/review/.github/workflows/review.yml@062e09a758abc5eaaa754771dfe9067226b8a5fe
     with:
       adapter: grok
-      model: composer-2.5
+      model: grok-4.7
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
