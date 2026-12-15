@@ -1,0 +1,32 @@
+name: QA Studio Review
+description: Review a pull request with your own coding agent or model key.
+branding:
+  icon: git-pull-request
+  color: blue
+inputs:
+  mode:
+    description: install, analyze, publish, prepare or collect
+    required: true
+  token:
+    description: GitHub token with permissions for this step
+  adapter:
+    description: cursor, claude-code or openai-compatible
+    default: cursor
+  model:
+    description: Model ID supported by the chosen agent
+  review_api_key:
+    description: Provider credential for analysis only
+  base_url:
+    description: Chat Completions API root, including version
+  report:
+    description: Encoded output of analyze or collect
+  results:
+    description: Path to custom agent reply file
+outputs:
+  report:
+    description: Revision-bound findings for the publish job
+  requests:
+    description: File of prepared requests for a trusted custom agent
+runs:
+  using: node24
+  main: dist/action.mjs

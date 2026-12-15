@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const { requests } = JSON.parse(readFileSync(0, "utf8"));
+const { requests, base, head } = JSON.parse(readFileSync(0, "utf8"));
 const script = fileURLToPath(new URL("./demo.mjs", import.meta.url));
 const replies = requests.map((request) => {
   if (request.version !== 1) throw Error("Unsupported request version.");
@@ -25,4 +25,4 @@ const replies = requests.map((request) => {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
-console.log(JSON.stringify(replies));
+console.log(JSON.stringify(head ? { base, head, replies } : replies));
