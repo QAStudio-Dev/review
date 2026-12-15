@@ -8,9 +8,9 @@ import { prompt, schema, type Adapter } from "./core/contract.js";
 const runtimes = fileURLToPath(new URL("../runtimes/", import.meta.url));
 const installTimeoutMs = 120000;
 const maxBuffer = 1024 * 1024;
-export const DEFAULT_AGENT_TIMEOUT_MS = 600000;
+export const DEFAULT_AGENT_TIMEOUT_MS = 1200000;
 export const MIN_AGENT_TIMEOUT_MS = 30000;
-export const MAX_AGENT_TIMEOUT_MS = 1200000;
+export const MAX_AGENT_TIMEOUT_MS = 3600000;
 class AdapterError extends Error {}
 const keyNames = new Map([
   ["grok", "GROK_BUILD_API_KEY"],

@@ -28,7 +28,7 @@ async function main() {
   qa-review --install grok                     Install pinned agent runtime
   qa-review --adapter grok --model MODEL < patch.diff
   qa-review --adapter openai-compatible --model MODEL [--base-url URL]
-  qa-review --timeout-ms MS                    Per-request agent budget (default 600000)
+  qa-review --timeout-ms MS                    Per-request agent budget (default 1200000)
   qa-review --schema                           Print response JSON Schema`);
     return;
   }

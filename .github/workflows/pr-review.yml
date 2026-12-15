@@ -34,6 +34,6 @@ jobs:
     with:
       adapter: grok
       model: grok-4.7
-      timeout_ms: "600000"
+      timeout_ms: "1200000"
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
