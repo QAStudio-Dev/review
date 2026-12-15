@@ -13,7 +13,7 @@ on:
         default: ""
       timeout_ms:
         type: string
-        default: "1200000"
+        default: "1800000"
       enable_learnings:
         type: boolean
         default: false # pragma: allowlist secret
