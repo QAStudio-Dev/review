@@ -38,9 +38,14 @@ jobs:
       timeout_ms: "1800000"
       # Inject .qastudio/learnings from the PR base into analyze prompts.
       enable_learnings: true
-      # After merge, open/update a learnings PR under .qastudio/learnings/.
-      # Also enable: Settings → Actions → General → Workflow permissions →
+      # After merge, open a unique learnings PR under .qastudio/learnings/
+      # (branch qa-studio/learnings-<pr>-<shortsha>). Also enable:
+      # Settings → Actions → General → Workflow permissions →
       # "Allow GitHub Actions to create and approve pull requests".
       enable_learnings_pr: true
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
+      # Optional: squash-merge the learnings PR automatically. Must be a
+      # different identity from github.token (e.g. fine-grained PAT with
+      # Contents + Pull requests write). Leave unset to leave PRs for a human.
+      # learnings_merge_token: ${{ secrets.PIN_REFRESH_TOKEN }}

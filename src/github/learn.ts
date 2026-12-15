@@ -7,7 +7,7 @@ import {
 } from "../core/learnings.js";
 import { extractReviewData } from "../core/memory.js";
 import type { createJsonAdapter } from "../adapters.js";
-import type { GitHub } from "./client.js";
+import { GitHub } from "./client.js";
 
 function findingsText(
   data: {
@@ -37,8 +37,11 @@ export async function learn(
     baseSha: string;
     complete: ReturnType<typeof createJsonAdapter>;
     dryRun?: boolean;
+    /** When set (and different from the create token), squash-merges the PR. */
+    mergeToken?: string;
+    mergeApi?: string;
   },
-): Promise<{ url: string; files: Map<string, string | null> }> {
+): Promise<{ url: string; files: Map<string, string | null>; merged?: boolean }> {
   const review = await client.findReviewForHead();
   if (!review) {
     console.log("No QA Studio review found for this head; skipping learnings.");
@@ -76,16 +79,21 @@ export async function learn(
   }
   if (options.dryRun) return { url: "", files };
 
+  const branch = client.learningsBranch();
+  const title = `chore(review): update QA Studio learnings from #${client.target.number}`;
   const commit = await client.applyLearningsCommit({
     defaultBranch: options.defaultBranch,
-    message: `chore(review): update QA Studio learnings from #${client.target.number}`,
+    branch,
+    message: title,
     files,
   });
   if (!commit) return { url: "", files };
-  const url = await client.upsertLearningsPull({
+
+  const autoMerge = Boolean(options.mergeToken?.trim());
+  const pull = await client.upsertLearningsPull({
     branch: commit.branch,
     defaultBranch: options.defaultBranch,
-    title: `chore(review): update QA Studio learnings from #${client.target.number}`,
+    title,
     body: [
       `Updates \`.qastudio/learnings/\` from merged PR #${client.target.number} (\`${client.target.head}\`).`,
       "",
@@ -94,12 +102,38 @@ export async function learn(
       "### Files",
       ...[...files.keys()].map((path) => `- \`${path}\``),
       "",
-      "Merging this PR updates future QA Studio reviews that have `enable_learnings` turned on.",
+      autoMerge
+        ? "This PR is squash-merged automatically when a merge token is configured."
+        : "Merging this PR updates future QA Studio reviews that have `enable_learnings` turned on.",
       "",
       "<!-- qa-studio-learnings-pr -->",
     ].join("\n"),
   });
-  return { url, files };
+
+  let merged = false; // pragma: allowlist secret
+  if (autoMerge && options.mergeToken) {
+    try {
+      const merger = new GitHub(
+        client.target,
+        options.mergeToken,
+        options.mergeApi,
+      );
+      await merger.mergeLearningsPull(pull.number, {
+        title,
+        message: parsed.data.summary,
+      });
+      merged = true;
+      console.log(`Merged learnings PR #${pull.number}.`);
+    } catch (error) {
+      console.warn(
+        `Opened learnings PR #${pull.number} but auto-merge failed: ${
+          error instanceof Error ? error.message : error
+        }`,
+      );
+    }
+  }
+
+  return { url: pull.url, files, merged };
 }
 
 export type { Learning };

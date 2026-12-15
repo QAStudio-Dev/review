@@ -35,6 +35,8 @@ inputs:
   learnings_dry_run:
     description: Run the learnings curator without writing a GitHub PR
     default: "false" # pragma: allowlist secret
+  learnings_merge_token:
+    description: Optional token (different identity from token) used to squash-merge the learnings PR after create
 outputs:
   report:
     description: Revision-bound findings for the publish job

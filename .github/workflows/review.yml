@@ -23,6 +23,9 @@ on:
     secrets:
       review_api_key:
         required: true
+      learnings_merge_token:
+        required: false # pragma: allowlist secret
+        description: Optional token with a different identity from github.token to squash-merge learnings PRs (e.g. PIN_REFRESH_TOKEN with Contents + Pull requests write)
 
 permissions: {}
 jobs:
@@ -112,6 +115,7 @@ jobs:
           enable_learnings_pr: true
           review_api_key: ${{ secrets.review_api_key }}
           token: ${{ github.token }}
+          learnings_merge_token: ${{ secrets.learnings_merge_token }}
       - name: Record learnings PR
         if: steps.learn.outputs.learnings_pr_url != ''
         run: echo "Learnings PR ${{ steps.learn.outputs.learnings_pr_url }}" >> "$GITHUB_STEP_SUMMARY"

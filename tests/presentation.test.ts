@@ -6,7 +6,7 @@ import {
   findingComment,
   formatReviewBody,
   plain,
-  progressBar,
+  loadingIndicator,
   reviewHeadline,
   reviewStatus,
 } from "../src/github/presentation.js";
@@ -94,7 +94,8 @@ test("review body includes merge confidence and stays advisory", () => {
     "Nothing to chew on",
   );
   assert.match(reviewHeadline("Advisory review", 0), /looking clean/);
-  assert.match(progressBar(50), /50%/);
+  assert.match(loadingIndicator(0), /█|░/);
+  assert.doesNotMatch(loadingIndicator(0), /%/);
 
   const clean = formatReviewBody({
     summary: "Safe rename.",

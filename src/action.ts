@@ -53,12 +53,15 @@ async function main() {
       parseTimeoutMs(input("timeout_ms")),
       curatorSchema,
     );
+    const mergeToken = input("learnings_merge_token").trim();
     const result = await learn(client, {
       defaultBranch: event.repository.default_branch,
       mergedAt,
       baseSha,
       complete,
       dryRun: flag("learnings_dry_run"),
+      mergeToken: mergeToken || undefined,
+      mergeApi: env.GITHUB_API_URL,
     });
     output("learnings_pr_url", result.url);
     return;

@@ -480,7 +480,9 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
   ];
   let curatorCalls = 0;
   let createdPulls = 0;
+  let mergedPulls = 0;
   let blobs = 0;
+  const expectedBranch = `qa-studio/learnings-3-${head.slice(0, 7)}`;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
     let body = "";
@@ -546,7 +548,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     if (url === "/pulls" && req.method === "POST") {
       createdPulls++;
       const payload = JSON.parse(body);
-      assert.match(payload.head, /qa-studio\/learnings/);
+      assert.equal(payload.head, expectedBranch);
       assert.match(payload.title, /learnings from #3/);
       return send({
         number: 9,
@@ -554,6 +556,12 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
       });
     }
     if (url === "/issues/9/labels") return send([]);
+    if (url === "/pulls/9/merge" && req.method === "PUT") {
+      mergedPulls++;
+      const payload = JSON.parse(body);
+      assert.equal(payload.merge_method, "squash");
+      return send({ merged: true, sha: "2".repeat(40) });
+    }
     res.writeHead(404).end();
   });
   t.after(() => {
@@ -583,10 +591,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
       },
     }),
   );
-  async function runLearn(dry = false) { // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
-    // pragma: allowlist secret
+  async function runLearn(dry = false, mergeToken = "") { // pragma: allowlist secret
     writeFileSync(output, "");
     await promisify(execFile)(process.execPath, ["dist/action.mjs"], {
       env: {
@@ -603,6 +608,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
         INPUT_REVIEW_API_KEY: "model-only",
         INPUT_ENABLE_LEARNINGS_PR: "true",
         INPUT_LEARNINGS_DRY_RUN: dry ? "true" : "false", // pragma: allowlist secret
+        INPUT_LEARNINGS_MERGE_TOKEN: mergeToken,
       },
     });
     return readFileSync(output, "utf8");
@@ -616,5 +622,13 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     /learnings_pr_url=https:\/\/github.com\/org\/project\/pull\/9/,
   );
   assert.equal(createdPulls, 1);
+  assert.equal(mergedPulls, 0);
   assert.equal(blobs, 1);
+  const merged = await runLearn(false, "merge-token"); // pragma: allowlist secret
+  assert.match(
+    merged,
+    /learnings_pr_url=https:\/\/github.com\/org\/project\/pull\/9/,
+  );
+  assert.equal(createdPulls, 2);
+  assert.equal(mergedPulls, 1);
 });

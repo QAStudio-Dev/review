@@ -1,7 +1,11 @@
-import { progressBar } from "./presentation.js";
+import { loadingIndicator } from "./presentation.js";
 
 export type ProgressPhase =
-  "loading" | "batch" | "validate" | "publish" | "failed";
+  | "loading"
+  | "batch"
+  | "validate"
+  | "publish"
+  | "failed";
 
 export interface ProgressState {
   head: string;
@@ -16,37 +20,6 @@ export interface ProgressState {
 export const progressMarker = (sha: string) =>
   `<!-- qa-studio-progress:${sha} -->`;
 
-export function batchPercent(index: number, total: number, within = 0) {
-  if (total <= 0) return 5;
-  const start = 5;
-  const end = 90;
-  const span = end - start;
-  const base = start + ((index - 1) / total) * span;
-  const next = start + (index / total) * span;
-  return Math.round(base + (next - base) * Math.min(1, Math.max(0, within)));
-}
-
-export function phasePercent(state: ProgressState) {
-  switch (state.phase) {
-    case "loading":
-      return 3;
-    case "batch":
-      return batchPercent(
-        state.index ?? 1,
-        state.total ?? 1,
-        state.elapsedMs ? 0.4 : 0,
-      );
-    case "validate":
-      return 92;
-    case "publish":
-      return 97;
-    case "failed":
-      return state.index && state.total
-        ? batchPercent(state.index, state.total, 0.5)
-        : 50;
-  }
-}
-
 function formatElapsed(ms: number) {
   const sec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(sec / 60);
@@ -56,8 +29,7 @@ function formatElapsed(ms: number) {
 
 export function formatProgressBody(state: ProgressState) {
   const short = state.head.slice(0, 7);
-  const pct = phasePercent(state);
-  const bar = progressBar(pct);
+  const bar = loadingIndicator(state.elapsedMs ?? 0);
   const coverage =
     state.files != null
       ? `📁 ${state.files} file(s) in plan · ${state.skippedHunks ?? 0} skipped hunk(s)`
@@ -101,7 +73,7 @@ export class ProgressHeartbeat {
   private started = 0;
   constructor(
     private readonly tick: (elapsedMs: number) => void | Promise<void>,
-    private readonly intervalMs = 30000,
+    private readonly intervalMs = 15000,
   ) {}
   start() {
     this.stop();

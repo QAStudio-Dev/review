@@ -126,8 +126,16 @@ export function formatReviewBody(options: {
   return parts.filter(Boolean).join("\n\n");
 }
 
-export function progressBar(percent: number, width = 12) {
-  const pct = Math.max(0, Math.min(100, Math.round(percent)));
-  const filled = Math.round((pct / 100) * width);
-  return `\`${"█".repeat(filled)}${"░".repeat(width - filled)}\` **${pct}%**`;
+/** Indeterminate sliding bar for sticky progress comments (no fake %). */
+export function loadingIndicator(elapsedMs = 0, width = 12) {
+  const window = 3;
+  const travel = Math.max(1, width - window);
+  const cycle = travel * 2;
+  const step = Math.floor(Math.max(0, elapsedMs) / 500) % cycle;
+  const offset = step <= travel ? step : cycle - step;
+  let bar = "";
+  for (let i = 0; i < width; i++) {
+    bar += i >= offset && i < offset + window ? "█" : "░";
+  }
+  return `\`${bar}\``;
 }

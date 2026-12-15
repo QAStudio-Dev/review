@@ -492,7 +492,12 @@ export class GitHub {
     return ref.object.sha;
   }
 
-  async findOpenLearningsPull(branch = "qa-studio/learnings") {
+  /** Unique branch per learnings run so concurrent merges do not clash. */
+  learningsBranch(pr = this.target.number, head = this.target.head) {
+    return `qa-studio/learnings-${pr}-${head.slice(0, 7)}`;
+  }
+
+  async findOpenLearningsPull(branch: string) {
     const pulls = await this.request<
       { number: number; html_url: string; head: { ref: string } }[]
     >(
@@ -507,27 +512,21 @@ export class GitHub {
     message: string;
     files: Map<string, string | null>;
   }) {
-    const branch = options.branch ?? "qa-studio/learnings";
+    const branch = options.branch ?? this.learningsBranch();
     if (!options.files.size) return null;
     const baseSha = await this.defaultBranchSha(options.defaultBranch);
     const baseCommit = await this.request<{
       sha: string;
       tree: { sha: string };
     }>(`/git/commits/${baseSha}`);
-    let baseTreeSha = baseCommit.tree.sha;
+    // Always parent onto the default branch tip so each unique learnings
+    // branch is a clean one-commit PR (retries force-update that tip).
+    const baseTreeSha = baseCommit.tree.sha;
+    const parents = [baseSha];
     const branchRef = await this.request<{ object: { sha: string } } | null>(
       `/git/ref/heads/${branch}`,
       { optional: true },
     );
-    let parents = [baseSha];
-    if (branchRef) {
-      const tip = await this.request<{
-        sha: string;
-        tree: { sha: string };
-      }>(`/git/commits/${branchRef.object.sha}`);
-      baseTreeSha = tip.tree.sha;
-      parents = [branchRef.object.sha];
-    }
     const treeItems: {
       path: string;
       mode: "100644";
@@ -565,7 +564,7 @@ export class GitHub {
     if (branchRef) {
       await this.request(`/git/refs/heads/${branch}`, {
         method: "PATCH",
-        data: { sha: commit.sha, force: false }, // pragma: allowlist secret
+        data: { sha: commit.sha, force: true }, // pragma: allowlist secret
       });
     } else {
       await this.request("/git/refs", {
@@ -580,7 +579,7 @@ export class GitHub {
     title: string;
     body: string;
     defaultBranch: string;
-  }) {
+  }): Promise<{ number: number; url: string }> {
     const existing = await this.findOpenLearningsPull(options.branch);
     if (existing) {
       try {
@@ -590,7 +589,7 @@ export class GitHub {
       } catch {
         /* label optional */
       }
-      return existing.html_url;
+      return { number: existing.number, url: existing.html_url };
     }
     const pull = await this.request<{ number: number; html_url: string }>(
       "/pulls",
@@ -610,7 +609,25 @@ export class GitHub {
     } catch {
       /* label optional */
     }
-    return pull.html_url;
+    return { number: pull.number, url: pull.html_url };
+  }
+
+  /**
+   * Squash-merge a learnings PR. Call with a token whose identity differs from
+   * the PR author when branch protection requires a non-author merge.
+   */
+  async mergeLearningsPull(
+    number: number,
+    options: { title?: string; message?: string } = {},
+  ) {
+    await this.request(`/pulls/${number}/merge`, {
+      method: "PUT",
+      data: {
+        merge_method: "squash",
+        commit_title: options.title,
+        commit_message: options.message ?? "",
+      },
+    });
   }
 
   async comparePaths(base: string, head: string) {
