@@ -1,0 +1,15 @@
+{
+  "reason": "Mutating a plain prop list does not invalidate derived UI in Svelte 5.",
+  "diff": "--- a/Cases.svelte\n+++ b/Cases.svelte\n@@ -1,12 +1,14 @@\n <script>\n   let { suite } = $props();\n   const rows = $derived(suite.cases);\n \n   async function loadMore() {\n     const next = await fetchPage(suite.id);\n-    suite = { ...suite, cases: [...suite.cases, ...next] };\n+    suite.cases.push(...next);\n   }\n </script>\n \n {#each rows as row (row.id)}\n   <div>{row.name}</div>\n {/each}\n",
+  "expected": [
+    {
+      "path": "Cases.svelte",
+      "side": "RIGHT",
+      "line": 7,
+      "severity": "high",
+      "issue": "Fetched rows mutate a plain prop object.",
+      "impact": "The list UI stays empty or stale because the mutation does not invalidate derived state.",
+      "fix": "Keep cases in $state or replace the suite via the owner instead of mutating the prop."
+    }
+  ]
+}

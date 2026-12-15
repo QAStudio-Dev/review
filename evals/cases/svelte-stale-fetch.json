@@ -1,0 +1,15 @@
+{
+  "reason": "A slower first search response overwrites a newer query without an ownership check.",
+  "diff": "--- a/Search.svelte\n+++ b/Search.svelte\n@@ -5,8 +5,7 @@\n   async function search(q) {\n     loading = !0;\n     const data = await fetchResults(q);\n-    if (q !== query) return;\n-    rows = data;\n+    rows = data;\n     loading = !1;\n   }\n \n",
+  "expected": [
+    {
+      "path": "Search.svelte",
+      "side": "RIGHT",
+      "line": 8,
+      "severity": "high",
+      "issue": "Search applies results without checking request ownership.",
+      "impact": "An older response can replace newer rows and clear loading for the current query.",
+      "fix": "Capture a generation or query token and ignore stale completions before updating state."
+    }
+  ]
+}

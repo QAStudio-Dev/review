@@ -1,0 +1,13 @@
+# Optional extras for a Svelte / SvelteKit repository.
+# Copy into .qastudio/review.yml on the default branch (base revision).
+# Built-in Framework notes already cover common Svelte 5 agent pitfalls when
+# the patch touches .svelte, +page*, +layout*, +server, or hooks.server files.
+# Use guidance here for app-specific rules that stay under 2000 characters.
+
+ignore: []
+guidance: |
+  Prefer runes over legacy Svelte 4 APIs in new code.
+  Guard client fetches with a request generation so stale responses cannot win.
+  After invalidateAll, reset local pagination on keyed list children.
+minSeverity: medium
+maxComments: 5

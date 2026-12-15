@@ -66,13 +66,15 @@ GitHub's general approval for running a fork workflow is not this approval. Do n
 Optional `.qastudio/review.yml` in the **base revision** of the reviewed repository (values below show defaults):
 
 ```yaml
-ignore: []          # e.g. ["docs/**", "**/*.snap"]
-guidance: ""        # e.g. "Check rounding of monetary amounts."
+ignore: [] # e.g. ["docs/**", "**/*.snap"]
+guidance: "" # e.g. "Check rounding of monetary amounts."
 minSeverity: medium # low | medium | high
-maxComments: 5      # 1–20; highest severity first
+maxComments: 5 # 1–20; highest severity first
 maxInputBytes: 96000 # 1024–500000; numbered diff, excluding instructions
-maxRequests: 4      # 1–10 agent invocations, not a provider billing cap
+maxRequests: 4 # 1–10 agent invocations, not a provider billing cap
 ```
+
+When a batch includes Svelte or SvelteKit paths (`.svelte`, `+page*`, `+layout*`, `+server`, `hooks.server.*`, `svelte.config.*`), the prompt adds built-in **Framework notes** for common Svelte 5 agent pitfalls. Those notes do not count against the `guidance` character limit. For app-specific extras, see [examples/svelte-guidance.yml](examples/svelte-guidance.yml).
 
 The reviewer reads GitHub's comparison of the base and head SHAs, not a full working tree. GitHub returns up to 300 changed files. Binaries, missing or incomplete patches, common generated files, dependency directories, lockfiles and a few sensitive filenames are skipped. Each batch holds whole hunks up to 48,000 bytes. Oversized or excess hunks are skipped. The review reports skipped counts and marks incomplete coverage. Unplaceable findings appear in the summary with unverified locations.
 

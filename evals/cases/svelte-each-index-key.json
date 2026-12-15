@@ -1,0 +1,15 @@
+{
+  "reason": "Editable #each keyed by index reuses the wrong DOM nodes when an item is removed.",
+  "diff": "--- a/List.svelte\n+++ b/List.svelte\n@@ -1,8 +1,8 @@\n <script>\n   let { items = $bindable([]) } = $props();\n </script>\n-{#each items as item (item.id)}\n+{#each items as item, i (i)}\n   <input bind:value={item.label} />\n   <button onclick={() => items.splice(i, 1)}>Remove</button>\n {/each}\n",
+  "expected": [
+    {
+      "path": "List.svelte",
+      "side": "RIGHT",
+      "line": 4,
+      "severity": "high",
+      "issue": "Editable list is keyed by array index.",
+      "impact": "Removing a middle row reuses the wrong inputs and can show swapped labels.",
+      "fix": "Key #each by a stable item.id, not the index."
+    }
+  ]
+}

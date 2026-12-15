@@ -1,0 +1,15 @@
+{
+  "reason": "Clearing loading in finally re-triggers the effect after a failed first page fetch.",
+  "diff": "--- a/Pager.svelte\n+++ b/Pager.svelte\n@@ -8,9 +8,12 @@\n       fetchPage(1)\n         .then((data) => {\n           rows = data;\n           page = 1;\n         })\n         .catch((e) => {\n           error = e;\n-        });\n+        })\n+        .finally(() => {\n+          loading = !1;\n+        });\n     }\n   });\n </script>\n",
+  "expected": [
+    {
+      "path": "Pager.svelte",
+      "side": "RIGHT",
+      "line": 16,
+      "severity": "high",
+      "issue": "Failed fetch clears loading and re-enters the effect.",
+      "impact": "A persistent failure retries forever instead of settling into a Retry state.",
+      "fix": "Run the automatic fetch once per key; leave later attempts to an explicit Retry."
+    }
+  ]
+}
