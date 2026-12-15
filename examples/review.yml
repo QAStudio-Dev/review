@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: qastudio-dev/review/.github/workflows/review.yml@88cfc5dba7f1e85933c3a5b745fe9aff7758c9fa
+    uses: qastudio-dev/review/.github/workflows/review.yml@3ed5bd20795936375a9fbc213d57dc1fbce48147
     with:
       adapter: grok
       model: grok-4.7
