@@ -18,7 +18,7 @@ const cases = ["zero-discount", "preserve-zero"].map((name) =>
 );
 const request = { version: 1 as const, guidance: "", diff: "patch" };
 test("missing keys, unavailable models and broken JSON never produce clean reports", async (t) => {
-  assert.throws(() => createAdapter("cursor", "model", "", ""), /No key/);
+  assert.throws(() => createAdapter("grok", "model", "", ""), /No key/);
   assert.throws(() => createAdapter("unknown", "model"));
   const adapter = createAdapter("openai-compatible", "missing", "", "key");
   t.mock.method(
@@ -66,11 +66,11 @@ for (const item of cases) {
     const dir = mkdtempSync(join(tmpdir(), "qa-mock-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     cpSync("dist", join(dir, "dist"), { recursive: true });
-    const sdk = join(dir, "runtimes/cursor/node_modules/@cursor/sdk");
+    const sdk = join(dir, "runtimes/grok/node_modules/@cursor/sdk");
     const bin = join(dir, "runtimes/claude-code/node_modules/.bin");
     mkdirSync(sdk, { recursive: true });
     mkdirSync(bin, { recursive: true });
-    cpSync("runtimes/cursor/agent.mjs", join(dir, "runtimes/cursor/agent.mjs"));
+    cpSync("runtimes/grok/agent.mjs", join(dir, "runtimes/grok/agent.mjs"));
     const common = `const assert = require("node:assert/strict");
       assert.equal(process.env.GITHUB_TOKEN,undefined);
       assert.equal(process.cwd(),process.env.HOME);
@@ -79,7 +79,7 @@ for (const item of cases) {
       join(sdk, "index.js"),
       `${common}
       exports.Agent={create: async opts=>{
-        assert.equal(opts.apiKey,"cursor-key");
+        assert.equal(opts.apiKey,"grok-key");
         assert.equal(process.env.ANTHROPIC_API_KEY,undefined);
         assert.deepEqual(opts.tools,[]);
         assert.deepEqual(opts.disallowedTools,["mcp","task"]);
@@ -96,7 +96,7 @@ for (const item of cases) {
       `#!/usr/bin/env node
       ${common}
       assert.equal(process.env.ANTHROPIC_API_KEY,"claude-key");
-      assert.equal(process.env.CURSOR_API_KEY,undefined);
+      assert.equal(process.env.GROK_BUILD_API_KEY,undefined);
       assert.equal(process.argv[process.argv.indexOf("--tools")+1],"");
       for(const arg of ["--bare","--strict-mcp-config","--no-session-persistence","--json-schema"]) assert.ok(process.argv.includes(arg));
       assert.ok(require("node:fs").readFileSync(0,"utf8").includes("price.ts"));
@@ -104,7 +104,7 @@ for (const item of cases) {
     `,
       { mode: 0o755 },
     );
-    for (const adapter of ["cursor", "claude-code"]) {
+    for (const adapter of ["grok", "claude-code"]) {
       const raw = execFileSync(
         process.execPath,
         [join(dir, "dist/cli.mjs"), "--adapter", adapter, "--model", "test"],
@@ -113,7 +113,7 @@ for (const item of cases) {
           encoding: "utf8",
           env: {
             PATH: process.env.PATH,
-            CURSOR_API_KEY: "cursor-key",
+            GROK_BUILD_API_KEY: "grok-key",
             ANTHROPIC_API_KEY: "claude-key",
             GITHUB_TOKEN: "private",
           },

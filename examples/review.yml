@@ -32,7 +32,7 @@ jobs:
       pull-requests: write
     uses: qastudio-dev/review/.github/workflows/review.yml@75b6d94cd3174f00daebdac6167f7242e92d6576
     with:
-      adapter: cursor
+      adapter: grok
       model: composer-2.5
     secrets:
-      review_api_key: ${{ secrets.CURSOR_API_KEY }}
+      review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}

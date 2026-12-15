@@ -24,8 +24,8 @@ async function main() {
   git diff | qa-review                         Preview numbered requests offline
   qa-review --diff patch.diff --config rules.yml
   qa-review --results replies.json < patch.diff  Replay one response per request
-  qa-review --install cursor                   Install pinned agent runtime
-  qa-review --adapter cursor --model MODEL < patch.diff
+  qa-review --install grok                     Install pinned agent runtime
+  qa-review --adapter grok --model MODEL < patch.diff
   qa-review --adapter openai-compatible --model MODEL [--base-url URL]
   qa-review --schema                           Print response JSON Schema`);
     return;

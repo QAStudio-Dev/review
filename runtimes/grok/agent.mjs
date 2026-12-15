@@ -1,10 +1,11 @@
 import { Agent } from "@cursor/sdk";
 import { readFileSync } from "node:fs";
 
-// Run once in an empty directory with only the Cursor credential.
+// Run once in an empty directory with only the Grok Build credential.
+// The published npm package remains @cursor/sdk; we pass apiKey explicitly.
 const { model, prompt } = JSON.parse(readFileSync(0, "utf8"));
 const agent = await Agent.create({
-  apiKey: process.env.CURSOR_API_KEY,
+  apiKey: process.env.GROK_BUILD_API_KEY,
   model: { id: model },
   local: { cwd: process.cwd() },
   tools: [],
