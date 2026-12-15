@@ -18,7 +18,7 @@ Copy the [reusable workflow](../.github/workflows/review.yml) into a trusted rep
 
 ```yaml
 - id: prepare
-  uses: qastudio-dev/review@5c093be7442c34a9906d9ad95f394f45e36eddd7
+  uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
   with:
     mode: prepare
     token: ${{ github.token }}
@@ -31,7 +31,7 @@ Copy the [reusable workflow](../.github/workflows/review.yml) into a trusted rep
     CUSTOM_AGENT_KEY: ${{ secrets.review_api_key }}
 - id: review
   if: steps.prepare.outputs.requests != ''
-  uses: qastudio-dev/review@5c093be7442c34a9906d9ad95f394f45e36eddd7
+  uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
   with:
     mode: collect
     token: ${{ github.token }}
@@ -45,7 +45,7 @@ For a composite action, its wrapper step can run `node "$GITHUB_ACTION_PATH/wrap
 Implement `Adapter` from [contract.ts](../src/core/contract.ts). Start with this shape:
 
 ```ts
-const adapter: Adapter = async request => {
+const adapter: Adapter = async (request) => {
   const result = await callTrustedProvider(prompt(request));
   return JSON.parse(result.text);
 };

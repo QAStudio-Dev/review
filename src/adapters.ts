@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,8 +6,11 @@ import { fileURLToPath } from "node:url";
 import { prompt, schema, type Adapter } from "./core/contract.js";
 
 const runtimes = fileURLToPath(new URL("../runtimes/", import.meta.url));
-const timeout = 120000;
+const installTimeoutMs = 120000;
 const maxBuffer = 1024 * 1024;
+export const DEFAULT_AGENT_TIMEOUT_MS = 300000;
+export const MIN_AGENT_TIMEOUT_MS = 30000;
+export const MAX_AGENT_TIMEOUT_MS = 1200000;
 class AdapterError extends Error {}
 const keyNames = new Map([
   ["grok", "GROK_BUILD_API_KEY"],
@@ -15,13 +18,73 @@ const keyNames = new Map([
   ["openai-compatible", "OPENAI_API_KEY"],
 ]);
 
+export function parseTimeoutMs(
+  raw: string | undefined,
+  fallback = DEFAULT_AGENT_TIMEOUT_MS,
+) {
+  if (raw == null || !String(raw).trim()) return fallback;
+  const n = Number(raw);
+  if (
+    !Number.isInteger(n) ||
+    n < MIN_AGENT_TIMEOUT_MS ||
+    n > MAX_AGENT_TIMEOUT_MS
+  ) {
+    throw new AdapterError(
+      `timeout_ms must be an integer between ${MIN_AGENT_TIMEOUT_MS} and ${MAX_AGENT_TIMEOUT_MS}.`,
+    );
+  }
+  return n;
+}
+
+/** One-line failure detail safe for CI logs (no prompts, secrets, or stack dumps). */
+export function sanitizeFailureDetail(text: string) {
+  let line = text
+    .replace(/\r?\n/g, " ")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(
+      /\b(?:api[_-]?key|token|secret|password)\s*[=:]\s*\S+/gi,
+      "[redacted]",
+    )
+    .replace(/\b(?:sk|key|tok)_[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
+    .replace(/\/home\/\S+/g, "[path]")
+    .replace(/\/tmp\/\S+/g, "[path]")
+    .trim();
+  if (line.length > 200) line = `${line.slice(0, 200)}…`;
+  return line;
+}
+
+export function describeAgentFailure(
+  name: string,
+  child: Pick<
+    SpawnSyncReturns<string>,
+    "error" | "status" | "signal" | "stderr"
+  >,
+  budgetMs: number,
+) {
+  const err = child.error as NodeJS.ErrnoException | undefined;
+  if (err) {
+    if (err.code === "ETIMEDOUT" || /ETIMEDOUT/i.test(err.message))
+      return `${name} timed out after ${budgetMs}ms.`;
+    return `${name} failed to start (${sanitizeFailureDetail(err.message)}).`;
+  }
+  if (child.signal === "SIGKILL")
+    return `${name} timed out after ${budgetMs}ms.`;
+  const stderrLine = (child.stderr ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (stderrLine)
+    return `${name} failed (${sanitizeFailureDetail(stderrLine)}).`;
+  return `${name} failed (exit ${child.status ?? "unknown"}). Check runtime installation, key, model access and timeout.`;
+}
+
 export function installRuntime(name: string) {
   if (!keyNames.has(name)) throw Error("Unknown adapter.");
   if (name === "openai-compatible") return;
   const result = spawnSync("npm", ["ci", "--no-audit", "--no-fund"], {
     cwd: join(runtimes, name),
     stdio: "inherit",
-    timeout,
+    timeout: installTimeoutMs,
   });
   if (result.status !== 0) throw Error(`Unable to install ${name} runtime.`);
 }
@@ -55,7 +118,13 @@ export function cliSpec(name: string, model: string, text: string) {
   };
 }
 
-function agent(name: string, model: string, text: string, key: string) {
+function agent(
+  name: string,
+  model: string,
+  text: string,
+  key: string,
+  budgetMs: number,
+) {
   const dir = mkdtempSync(join(tmpdir(), "qa-review-"));
   try {
     const { command, args, input } = cliSpec(name, model, text);
@@ -63,7 +132,7 @@ function agent(name: string, model: string, text: string, key: string) {
       cwd: dir,
       input,
       encoding: "utf8",
-      timeout,
+      timeout: budgetMs,
       killSignal: "SIGKILL",
       maxBuffer,
       env: {
@@ -76,11 +145,8 @@ function agent(name: string, model: string, text: string, key: string) {
         [keyNames.get(name)!]: key,
       },
     });
-    if (child.error || child.status !== 0) {
-      throw new AdapterError(
-        `${name} failed. Check runtime installation, key, model access and timeout.`,
-      );
-    }
+    if (child.error || child.status !== 0)
+      throw new AdapterError(describeAgentFailure(name, child, budgetMs));
     const result = JSON.parse(child.stdout);
     if (name === "grok") return result;
     if (result.is_error) throw Error("Claude Code did not complete.");
@@ -98,6 +164,7 @@ async function completion(
   model: string,
   text: string,
   key: string,
+  budgetMs: number,
 ) {
   const url = new URL(base || "https://api.openai.com/v1");
   if (
@@ -121,7 +188,7 @@ async function completion(
       messages: [{ role: "user", content: text }],
     }),
     redirect: "error",
-    signal: AbortSignal.timeout(timeout),
+    signal: AbortSignal.timeout(budgetMs),
   });
   if (!res.ok)
     throw new AdapterError(`Model endpoint returned HTTP ${res.status}.`);
@@ -148,6 +215,7 @@ export function createAdapter(
   base = "",
   apiKey?: string,
   onUsage?: (tokens: number) => void,
+  timeoutMs = DEFAULT_AGENT_TIMEOUT_MS,
 ): Adapter {
   const keyName = keyNames.get(name);
   if (!keyName) throw Error("Choose grok, claude-code or openai-compatible.");
@@ -156,17 +224,19 @@ export function createAdapter(
   if (!model.trim() || model.startsWith("-")) throw Error("Specify a model.");
   if (base && name !== "openai-compatible")
     throw Error("Base URL only applies to openai-compatible.");
+  const budgetMs = parseTimeoutMs(String(timeoutMs), DEFAULT_AGENT_TIMEOUT_MS);
   return async (request) => {
     try {
       const text = prompt(request);
       const result =
         name === "openai-compatible"
-          ? await completion(base, model, text, key)
-          : agent(name, model, text, key);
+          ? await completion(base, model, text, key, budgetMs)
+          : agent(name, model, text, key, budgetMs);
       if (Number.isFinite(result.tokens)) onUsage?.(result.tokens);
       return result.review;
     } catch (e) {
-      // Don't expose model responses, prompts, environment, or SDK stderr in CI.
+      // AdapterError may include a sanitized one-line reason (timeout / stderr).
+      // Do not leak prompts, secrets, or raw model payloads.
       if (e instanceof AdapterError) throw e;
       throw Error(`${name} failed or returned malformed output.`);
     }

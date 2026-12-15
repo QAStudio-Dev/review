@@ -22,6 +22,9 @@ inputs:
     description: Encoded output of analyze or collect
   results:
     description: Path to custom agent reply file
+  timeout_ms:
+    description: Per-request agent budget in milliseconds (30000–1200000, default 300000)
+    default: "300000"
 outputs:
   report:
     description: Revision-bound findings for the publish job

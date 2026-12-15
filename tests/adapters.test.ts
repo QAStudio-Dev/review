@@ -11,12 +11,57 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { createAdapter } from "../src/adapters.js";
+import {
+  createAdapter,
+  describeAgentFailure,
+  parseTimeoutMs,
+  sanitizeFailureDetail,
+} from "../src/adapters.js";
 
 const cases = ["zero-discount", "preserve-zero"].map((name) =>
   JSON.parse(readFileSync(`evals/cases/${name}.json`, "utf8")),
 );
 const request = { version: 1 as const, guidance: "", diff: "patch" };
+
+test("timeout parsing and sanitized agent failure reasons", () => {
+  assert.equal(parseTimeoutMs(""), 300000);
+  assert.equal(parseTimeoutMs("450000"), 450000);
+  assert.throws(() => parseTimeoutMs("100"), /timeout_ms must be/);
+  assert.throws(() => parseTimeoutMs("abc"), /timeout_ms must be/);
+  assert.equal(
+    describeAgentFailure(
+      "grok",
+      {
+        error: Object.assign(new Error("spawn ETIMEDOUT"), {
+          code: "ETIMEDOUT",
+        }),
+        status: null,
+        signal: null,
+        stderr: "",
+      },
+      120000,
+    ),
+    "grok timed out after 120000ms.",
+  );
+  assert.equal(
+    describeAgentFailure(
+      "grok",
+      {
+        error: undefined,
+        status: 1,
+        signal: null,
+        stderr: "Custom system prompt is not enabled for this account.\nstack",
+      },
+      300000,
+    ),
+    "grok failed (Custom system prompt is not enabled for this account.).",
+  );
+  assert.match(
+    sanitizeFailureDetail("Bearer sk_live_secretvalue Authorization"),
+    /\[redacted\]/,
+  );
+});
+
 test("missing keys, unavailable models and broken JSON never produce clean reports", async (t) => {
   assert.throws(() => createAdapter("grok", "model", "", ""), /No key/);
   assert.throws(() => createAdapter("unknown", "model"));

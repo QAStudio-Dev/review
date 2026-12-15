@@ -11,6 +11,9 @@ on:
       base_url:
         type: string
         default: ""
+      timeout_ms:
+        type: string
+        default: "300000"
     secrets:
       review_api_key:
         required: true
@@ -35,18 +38,19 @@ jobs:
       report: ${{ steps.review.outputs.report }}
     steps:
       - name: Install pinned agent runtime
-        uses: qastudio-dev/review@5c093be7442c34a9906d9ad95f394f45e36eddd7
+        uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
         with:
           mode: install
           adapter: ${{ inputs.adapter }}
       - name: Analyze approved diff
         id: review
-        uses: qastudio-dev/review@5c093be7442c34a9906d9ad95f394f45e36eddd7
+        uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
         with:
           mode: analyze
           adapter: ${{ inputs.adapter }}
           model: ${{ inputs.model }}
           base_url: ${{ inputs.base_url }}
+          timeout_ms: ${{ inputs.timeout_ms }}
           review_api_key: ${{ secrets.review_api_key }}
           token: ${{ github.token }}
       - name: Record duplicate
@@ -54,6 +58,7 @@ jobs:
         run: echo 'Already reviewed or ineligible.' >> "$GITHUB_STEP_SUMMARY"
   publish:
     needs: analyze
+    if: needs.analyze.outputs.report != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -61,7 +66,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Revalidate and post advisory review
-        uses: qastudio-dev/review@5c093be7442c34a9906d9ad95f394f45e36eddd7
+        uses: qastudio-dev/review@7a644ad4d7ac1909dbccd6bcded7e2cc7ce659aa
         with:
           mode: publish
           token: ${{ github.token }}
