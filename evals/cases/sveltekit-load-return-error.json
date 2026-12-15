@@ -1,0 +1,15 @@
+{
+  "reason": "Returning { status, error } from load is treated as page data instead of an HTTP error.",
+  "diff": "--- a/src/routes/item/+page.server.ts\n+++ b/src/routes/item/+page.server.ts\n@@ -1,10 +1,9 @@\n-import { error } from '@sveltejs/kit';\n import type { PageServerLoad } from './$types';\n \n export const load: PageServerLoad = async ({ params }) => {\n   const item = await find(params.id);\n   if (!item) {\n-    throw error(404, 'Not found');\n+    return { status: 404, error: 'Not found' };\n   }\n   return { item };\n };\n",
+  "expected": [
+    {
+      "path": "src/routes/item/+page.server.ts",
+      "side": "RIGHT",
+      "line": 6,
+      "severity": "high",
+      "issue": "load returns a status object instead of throwing error().",
+      "impact": "The client treats the object as page data and never shows the 404 page.",
+      "fix": "throw error(404, 'Not found') from @sveltejs/kit."
+    }
+  ]
+}

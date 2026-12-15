@@ -1,0 +1,5 @@
+{
+  "reason": "Mutating a $state proxy array is reactive; push is a valid update.",
+  "diff": "--- a/Cases.svelte\n+++ b/Cases.svelte\n@@ -1,9 +1,9 @@\n <script>\n   let suite = $state({ id: 1, cases: [] });\n   const rows = $derived(suite.cases);\n \n   async function loadMore() {\n     const next = await fetchPage(suite.id);\n-    suite = { ...suite, cases: [...suite.cases, ...next] };\n+    suite.cases.push(...next);\n   }\n </script>\n",
+  "expected": []
+}
