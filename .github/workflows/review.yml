@@ -14,6 +14,12 @@ on:
       timeout_ms:
         type: string
         default: "1200000"
+      enable_learnings:
+        type: boolean
+        default: false # pragma: allowlist secret
+      enable_learnings_pr:
+        type: boolean
+        default: false # pragma: allowlist secret
     secrets:
       review_api_key:
         required: true
@@ -23,6 +29,7 @@ jobs:
   analyze:
     if: >-
       (github.event_name == 'pull_request' &&
+       github.event.action != 'closed' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        !github.event.pull_request.draft &&
        github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -33,7 +40,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
     outputs:
       report: ${{ steps.review.outputs.report }}
     steps:
@@ -51,6 +58,7 @@ jobs:
           model: ${{ inputs.model }}
           base_url: ${{ inputs.base_url }}
           timeout_ms: ${{ inputs.timeout_ms }}
+          enable_learnings: ${{ inputs.enable_learnings }}
           review_api_key: ${{ secrets.review_api_key }}
           token: ${{ github.token }}
       - name: Record duplicate
@@ -71,3 +79,39 @@ jobs:
           mode: publish
           token: ${{ github.token }}
           report: ${{ needs.analyze.outputs.report }}
+  learn:
+    if: >-
+      inputs.enable_learnings_pr &&
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Install pinned agent runtime
+        uses: qastudio-dev/review@908abd82af33ef3e06da03a9e2d971ef1b784d70
+        with:
+          mode: install
+          adapter: ${{ inputs.adapter }}
+      - name: Curate learnings from merged review
+        id: learn
+        uses: qastudio-dev/review@908abd82af33ef3e06da03a9e2d971ef1b784d70
+        with:
+          mode: learn
+          adapter: ${{ inputs.adapter }}
+          model: ${{ inputs.model }}
+          base_url: ${{ inputs.base_url }}
+          timeout_ms: ${{ inputs.timeout_ms }}
+          enable_learnings_pr: true
+          review_api_key: ${{ secrets.review_api_key }}
+          token: ${{ github.token }}
+      - name: Record learnings PR
+        if: steps.learn.outputs.learnings_pr_url != ''
+        run: echo "Learnings PR ${{ steps.learn.outputs.learnings_pr_url }}" >> "$GITHUB_STEP_SUMMARY"

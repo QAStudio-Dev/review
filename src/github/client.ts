@@ -1,10 +1,22 @@
 import { readConfig } from "../core/contract.js";
+import {
+  LEARNINGS_DIR,
+  MAX_LEARNING_FILES,
+  parseLearningFiles,
+  type Learning,
+} from "../core/learnings.js";
 import { fromDiff, prepare } from "../core/review.js";
+import {
+  formatProgressBody,
+  progressMarker,
+  type ProgressState,
+} from "./progress.js";
 
 type Ref = { sha: string; repo: { full_name: string } | null };
 interface Pull {
   state: string;
   draft: boolean;
+  merged?: boolean;
   head: Ref;
   base: Ref;
   changed_files: number;
@@ -57,6 +69,37 @@ export function target(
   return { repository, number, head, manual };
 }
 
+/** Eligibility for post-merge learnings curation. */
+export function learnTarget(
+  eventName: string,
+  event: Event & {
+    action?: string;
+    pull_request?: Pull & { merged?: boolean };
+  },
+): Target | null {
+  const repository = event.repository.full_name;
+  const pr = event.pull_request;
+  if (
+    eventName !== "pull_request" ||
+    event.action !== "closed" ||
+    !pr ||
+    !pr.merged ||
+    pr.draft ||
+    pr.user.login === "dependabot[bot]" ||
+    pr.head.repo?.full_name !== repository
+  )
+    return null;
+  const number = Number(event.number);
+  const head = pr.head.sha ?? "";
+  if (
+    !Number.isSafeInteger(number) ||
+    number < 1 ||
+    !/^[a-f0-9]{40}$/.test(head)
+  )
+    return null;
+  return { repository, number, head, manual: false }; // pragma: allowlist secret
+}
+
 interface Change {
   filename: string;
   patch?: string;
@@ -67,11 +110,27 @@ interface Previous {
   commit_id: string;
   body: string | null;
 }
+interface ContentFile {
+  type?: string;
+  name?: string;
+  path?: string;
+  content?: string;
+  encoding?: string;
+  sha?: string;
+}
+interface IssueComment {
+  id: number;
+  user: { login: string } | null;
+  body: string;
+}
 const marker = (sha: string) => `<!-- qa-studio-review:${sha} -->`;
+export const reviewDataMarker = (payload: string) =>
+  `<!-- qa-studio-review-data:${payload} -->`;
 
 export class GitHub {
   readonly path: string;
   readonly marker: string;
+  private progressId: number | undefined;
   constructor(
     readonly target: Target,
     private token: string,
@@ -84,29 +143,44 @@ export class GitHub {
 
   private async request<T>(
     path: string,
-    data?: object,
-    optional = false,
+    options: {
+      method?: string;
+      data?: object | null;
+      optional?: boolean;
+      raw?: boolean;
+    } = {},
   ): Promise<T> {
+    const method =
+      options.method ?? (options.data !== undefined ? "POST" : "GET");
     const res = await fetch(
-      `${this.api}/repos/${this.target.repository}${path}`,
+      path.startsWith("http")
+        ? path
+        : `${this.api}/repos/${this.target.repository}${path}`,
       {
-        method: data ? "POST" : "GET",
+        method,
         headers: {
           Authorization: `Bearer ${this.token}`,
           Accept: "application/vnd.github+json",
           "Content-Type": "application/json",
+          "X-GitHub-Api-Version": "2022-11-28",
         },
-        body: data ? JSON.stringify(data) : undefined,
+        body:
+          options.data === undefined || options.data === null
+            ? undefined
+            : JSON.stringify(options.data),
         redirect: "error",
         signal: AbortSignal.timeout(30000),
       },
     );
-    if (optional && res.status === 404) return null as T;
+    if (options.optional && res.status === 404) return null as T;
     if (!res.ok)
       throw Error(
         `GitHub returned HTTP ${res.status}. Check permissions, revision and rate limits.`,
       );
-    return (await res.json()) as T;
+    if (res.status === 204 || options.raw) return undefined as T;
+    const text = await res.text();
+    if (!text) return undefined as T;
+    return JSON.parse(text) as T;
   }
 
   async fresh(base?: string) {
@@ -139,23 +213,55 @@ export class GitHub {
         )
       )
         return true;
-      if (reviews.length < 100) return false;
+      if (reviews.length < 100) return false; // pragma: allowlist secret
     }
   }
 
-  async load() {
+  async loadLearnings(ref: string): Promise<Learning[]> {
+    const listing = await this.request<ContentFile[] | ContentFile | null>(
+      `/contents/${LEARNINGS_DIR}?ref=${ref}`,
+      { optional: true },
+    );
+    if (!listing || !Array.isArray(listing)) return [];
+    const files = listing
+      .filter(
+        (f) =>
+          f.type === "file" &&
+          typeof f.name === "string" &&
+          f.name.endsWith(".md"),
+      )
+      .slice(0, MAX_LEARNING_FILES);
+    const entries: { name: string; text: string }[] = [];
+    for (const file of files) {
+      const detail = await this.request<ContentFile | null>(
+        `/contents/${LEARNINGS_DIR}/${file.name}?ref=${ref}`,
+        { optional: true },
+      );
+      if (!detail?.content || detail.encoding !== "base64") continue;
+      entries.push({
+        name: file.name!,
+        text: Buffer.from(detail.content, "base64").toString(),
+      });
+    }
+    return parseLearningFiles(entries);
+  }
+
+  async load(options: { enableLearnings?: boolean } = {}) {
     const pr = await this.fresh();
     if (await this.reviewed()) return null;
     const base = pr.base.sha;
-    const file = await this.request<{
-      content: string;
-      encoding: string;
-    } | null>(`/contents/.qastudio/review.yml?ref=${base}`, undefined, true);
+    const file = await this.request<ContentFile | null>(
+      `/contents/.qastudio/review.yml?ref=${base}`,
+      { optional: true },
+    );
     if (file && file.encoding !== "base64")
       throw Error("Cannot read review configuration.");
     const config = readConfig(
-      file ? Buffer.from(file.content, "base64").toString() : "",
+      file?.content ? Buffer.from(file.content, "base64").toString() : "",
     );
+    const learnings = options.enableLearnings
+      ? await this.loadLearnings(base)
+      : [];
     // Unlike pulls/:id/files this comparison can't move to an unapproved head.
     const { files } = await this.request<{ files: Change[] }>(
       `/compare/${base}...${this.target.head}?per_page=1`,
@@ -175,20 +281,253 @@ export class GitHub {
         return { path: f.filename, chunks: count === f.changes ? chunks : [] };
       }),
       config,
+      learnings,
     );
     plan.coverage.skippedFiles += Math.max(0, pr.changed_files - files.length);
     plan.coverage.files = pr.changed_files;
-    return { plan, config, base, head: this.target.head };
+    return { plan, config, base, head: this.target.head, learnings };
   }
 
   async post(base: string, body: string, comments: object[]) {
     if (await this.reviewed()) return;
     await this.fresh(base);
     await this.request(`${this.path}/reviews`, {
-      event: "COMMENT",
-      commit_id: this.target.head,
-      body: `${body}\n\n${this.marker}`,
-      comments,
+      data: {
+        event: "COMMENT",
+        commit_id: this.target.head,
+        body: `${body}\n\n${this.marker}`,
+        comments,
+      },
     });
+  }
+
+  private async findProgressComment() {
+    const needle = progressMarker(this.target.head);
+    for (let page = 1; page <= 5; page++) {
+      const comments = await this.request<IssueComment[]>(
+        `/issues/${this.target.number}/comments?per_page=100&page=${page}`,
+      );
+      const hit = comments.find(
+        (c) =>
+          c.user?.login === "github-actions[bot]" && c.body.includes(needle),
+      );
+      if (hit) return hit;
+      if (comments.length < 100) return null;
+    }
+    return null;
+  }
+
+  async upsertProgress(state: ProgressState) {
+    try {
+      const body = formatProgressBody(state);
+      if (!this.progressId) {
+        const existing = await this.findProgressComment();
+        this.progressId = existing?.id;
+      }
+      if (this.progressId) {
+        await this.request(`/issues/comments/${this.progressId}`, {
+          method: "PATCH",
+          data: { body },
+        });
+        return;
+      }
+      const created = await this.request<IssueComment>(
+        `/issues/${this.target.number}/comments`,
+        { data: { body } },
+      );
+      this.progressId = created.id;
+    } catch {
+      /* progress must never fail the review */
+    }
+  }
+
+  async clearProgress() {
+    try {
+      if (!this.progressId) {
+        const existing = await this.findProgressComment();
+        this.progressId = existing?.id;
+      }
+      if (!this.progressId) return;
+      await this.request(`/issues/comments/${this.progressId}`, {
+        method: "DELETE",
+        raw: true,
+      });
+      this.progressId = undefined;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async findReviewForHead() {
+    for (let page = 1; ; page++) {
+      const reviews = await this.request<Previous[]>(
+        `${this.path}/reviews?per_page=100&page=${page}`,
+      );
+      const hit = reviews.find(
+        (r) =>
+          r.user?.login === "github-actions[bot]" &&
+          r.commit_id === this.target.head &&
+          r.body?.includes(this.marker),
+      );
+      if (hit) return hit;
+      if (reviews.length < 100) return null;
+    }
+  }
+
+  async listReviewComments() {
+    const out: {
+      path: string;
+      line: number | null;
+      body: string;
+      commit_id: string;
+    }[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const comments = await this.request<
+        {
+          path: string;
+          line: number | null;
+          body: string;
+          commit_id: string;
+        }[]
+      >(`${this.path}/comments?per_page=100&page=${page}`);
+      out.push(...comments.filter((c) => c.commit_id === this.target.head));
+      if (comments.length < 100) break;
+    }
+    return out;
+  }
+
+  async defaultBranchSha(defaultBranch: string) {
+    const ref = await this.request<{ object: { sha: string } }>(
+      `/git/ref/heads/${defaultBranch}`,
+    );
+    return ref.object.sha;
+  }
+
+  async findOpenLearningsPull(branch = "qa-studio/learnings") {
+    const pulls = await this.request<
+      { number: number; html_url: string; head: { ref: string } }[]
+    >(
+      `/pulls?state=open&head=${encodeURIComponent(`${this.target.repository.split("/")[0]}:${branch}`)}&per_page=10`,
+    );
+    return pulls.find((p) => p.head.ref === branch) ?? null;
+  }
+
+  async applyLearningsCommit(options: {
+    defaultBranch: string;
+    branch?: string;
+    message: string;
+    files: Map<string, string | null>;
+  }) {
+    const branch = options.branch ?? "qa-studio/learnings";
+    if (!options.files.size) return null;
+    const baseSha = await this.defaultBranchSha(options.defaultBranch);
+    const baseCommit = await this.request<{
+      sha: string;
+      tree: { sha: string };
+    }>(`/git/commits/${baseSha}`);
+    let baseTreeSha = baseCommit.tree.sha;
+    const branchRef = await this.request<{ object: { sha: string } } | null>(
+      `/git/ref/heads/${branch}`,
+      { optional: true },
+    );
+    let parents = [baseSha];
+    if (branchRef) {
+      const tip = await this.request<{
+        sha: string;
+        tree: { sha: string };
+      }>(`/git/commits/${branchRef.object.sha}`);
+      baseTreeSha = tip.tree.sha;
+      parents = [branchRef.object.sha];
+    }
+    const treeItems: {
+      path: string;
+      mode: "100644";
+      type: "blob";
+      sha?: string | null;
+    }[] = [];
+    for (const [path, content] of options.files) {
+      if (content == null) {
+        treeItems.push({ path, mode: "100644", type: "blob", sha: null });
+        continue;
+      }
+      const blob = await this.request<{ sha: string }>("/git/blobs", {
+        data: {
+          content: Buffer.from(content).toString("base64"),
+          encoding: "base64",
+        },
+      });
+      treeItems.push({
+        path,
+        mode: "100644",
+        type: "blob",
+        sha: blob.sha,
+      });
+    }
+    const tree = await this.request<{ sha: string }>("/git/trees", {
+      data: { base_tree: baseTreeSha, tree: treeItems },
+    });
+    const commit = await this.request<{ sha: string }>("/git/commits", {
+      data: {
+        message: options.message,
+        tree: tree.sha,
+        parents,
+      },
+    });
+    if (branchRef) {
+      await this.request(`/git/refs/heads/${branch}`, {
+        method: "PATCH",
+        data: { sha: commit.sha, force: false }, // pragma: allowlist secret
+      });
+    } else {
+      await this.request("/git/refs", {
+        data: { ref: `refs/heads/${branch}`, sha: commit.sha },
+      });
+    }
+    return { branch, sha: commit.sha, baseSha };
+  }
+
+  async upsertLearningsPull(options: {
+    branch: string;
+    title: string;
+    body: string;
+    defaultBranch: string;
+  }) {
+    const existing = await this.findOpenLearningsPull(options.branch);
+    if (existing) {
+      try {
+        await this.request(`/issues/${existing.number}/labels`, {
+          data: { labels: ["qa-studio-learnings"] },
+        });
+      } catch {
+        /* label optional */
+      }
+      return existing.html_url;
+    }
+    const pull = await this.request<{ number: number; html_url: string }>(
+      "/pulls",
+      {
+        data: {
+          title: options.title,
+          head: options.branch,
+          base: options.defaultBranch,
+          body: options.body,
+        },
+      },
+    );
+    try {
+      await this.request(`/issues/${pull.number}/labels`, {
+        data: { labels: ["qa-studio-learnings"] },
+      });
+    } catch {
+      /* label optional */
+    }
+    return pull.html_url;
+  }
+
+  async comparePaths(base: string, head: string) {
+    const { files } = await this.request<{ files: Change[] }>(
+      `/compare/${base}...${head}?per_page=1`,
+    );
+    return (files ?? []).map((f) => f.filename);
   }
 }

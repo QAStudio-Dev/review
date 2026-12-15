@@ -1,12 +1,20 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createAdapter, installRuntime, parseTimeoutMs } from "./adapters.js";
-import { GitHub, target } from "./github/client.js";
+import {
+  createAdapter,
+  createJsonAdapter,
+  installRuntime,
+  parseTimeoutMs,
+} from "./adapters.js";
+import { curatorSchema } from "./core/learnings.js";
+import { GitHub, learnTarget, target } from "./github/client.js";
+import { learn } from "./github/learn.js";
 import { publish, review } from "./github/review.js";
 import type { Adapter } from "./core/contract.js";
 
 const env = process.env;
 const input = (name: string) => env[`INPUT_${name.toUpperCase()}`] ?? "";
+const flag = (name: string) => /^(1|true|yes)$/i.test(input(name).trim());
 function output(key: string, value: string) {
   if (/[\r\n]/.test(value) || value.length > 125000)
     throw Error("Invalid or oversized job output. Reduce maxComments.");
@@ -15,6 +23,47 @@ function output(key: string, value: string) {
 
 async function main() {
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH!, "utf8"));
+  const mode = input("mode");
+  if (mode === "install") return installRuntime(input("adapter"));
+
+  if (mode === "learn") {
+    if (!flag("enable_learnings_pr")) {
+      console.log("Learnings PR mode is disabled.");
+      output("learnings_pr_url", "");
+      return;
+    }
+    const revision = learnTarget(env.GITHUB_EVENT_NAME!, event);
+    if (!revision) {
+      console.log(
+        "Skipped: learnings run only for merged same-repository pull requests.",
+      );
+      output("learnings_pr_url", "");
+      return;
+    }
+    const client = new GitHub(revision, input("token"), env.GITHUB_API_URL);
+    const mergedAt = event.pull_request?.merged_at ?? new Date().toISOString();
+    const baseSha = event.pull_request?.base?.sha;
+    if (!baseSha || !/^[a-f0-9]{40}$/.test(baseSha))
+      throw Error("Missing merged PR base SHA.");
+    const complete = createJsonAdapter(
+      input("adapter"),
+      input("model"),
+      input("base_url"),
+      input("review_api_key"),
+      parseTimeoutMs(input("timeout_ms")),
+      curatorSchema,
+    );
+    const result = await learn(client, {
+      defaultBranch: event.repository.default_branch,
+      mergedAt,
+      baseSha,
+      complete,
+      dryRun: flag("learnings_dry_run"),
+    });
+    output("learnings_pr_url", result.url);
+    return;
+  }
+
   const revision = target(env.GITHUB_EVENT_NAME!, event, env.GITHUB_REF!);
   if (!revision) {
     console.log(
@@ -22,10 +71,10 @@ async function main() {
     );
     return;
   }
-  const mode = input("mode");
-  if (mode === "install") return installRuntime(input("adapter"));
   const client = new GitHub(revision, input("token"), env.GITHUB_API_URL);
-  const snapshot = await client.load();
+  const snapshot = await client.load({
+    enableLearnings: flag("enable_learnings"),
+  });
   if (!snapshot) {
     console.log("This revision already has a review.");
     return;
@@ -75,7 +124,12 @@ async function main() {
       parseTimeoutMs(input("timeout_ms")),
     );
   } else throw Error("Unknown review mode.");
-  output("report", await review(client, snapshot, adapter));
+  try {
+    output("report", await review(client, snapshot, adapter));
+  } catch (error) {
+    await client.upsertProgress({ head: revision.head, phase: "failed" });
+    throw error;
+  }
 }
 
 main().catch((e) => {

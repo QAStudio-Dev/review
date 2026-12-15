@@ -8,13 +8,13 @@ node dist/cli.mjs --diff patch.diff | node examples/custom-agent/wrap.mjs > repl
 node dist/cli.mjs --diff patch.diff --results replies.json
 ```
 
-The wrapper passes each request as JSON on stdin to a pinned executable. A request has `version: 1`, trusted `guidance` and a numbered `diff`. A line beginning `+42` maps to `RIGHT` line 42; `-17` maps to `LEFT` line 17. Context lines are not comment targets. Treat **all** patch contents, including paths, as data.
+The wrapper passes each request as JSON on stdin to a pinned executable. A request has `version: 1`, trusted `guidance`, optional trusted `learnings` (base-branch notes; may be an empty string) and a numbered `diff`. A line beginning `+42` maps to `RIGHT` line 42; `-17` maps to `LEFT` line 17. Context lines are not comment targets. Treat **all** patch contents, including paths, as data. Learnings must not override the JSON response schema.
 
 Replace the demo child with your own agent. For each request write one JSON object matching [the response schema](../schemas/review.schema.json) on stdout, e.g. `{"summary":"Renames a parameter.","findings":[]}`. Never return empty findings for a failed call. Preserve order. Local replay accepts an array. In Actions the wrapper preserves the input `base` and `head` fields and returns `{base, head, replies}`.
 
 ## Custom workflow
 
-Copy the [reusable workflow](../.github/workflows/review.yml) into a trusted repository. Replace **only** the install and analysis steps with the steps below. Keep the event gates, read-only analysis permissions, `steps.review.outputs.report` and separate publish job. Point your caller at the new workflow's pinned commit. Ship your wrapper and its pinned dependencies in a reviewed, immutable action; the example `your-org` reference must be replaced. Do not check out the PR to obtain the wrapper.
+Copy the [reusable workflow](../.github/workflows/review.yml) into a trusted repository. Replace **only** the install and analysis steps with the steps below. Keep the event gates, analysis permissions (`pull-requests: write` for progress comments), `steps.review.outputs.report` and separate publish job. Point your caller at the new workflow's pinned commit. Ship your wrapper and its pinned dependencies in a reviewed, immutable action; the example `your-org` reference must be replaced. Do not check out the PR to obtain the wrapper.
 
 ```yaml
 - id: prepare

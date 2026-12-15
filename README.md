@@ -58,9 +58,40 @@ secrets:
 
 `base_url` defaults to the URL above. For another provider, use its API root including the version, not `/chat/completions`. The runner must be able to reach it. No other provider is tried on failure. To connect another CLI, follow [adding an agent](docs/adding-an-agent.md).
 
+## Progress
+
+While a review runs, the action posts one sticky PR comment and updates it as work advances: preparing the plan, each model **batch i of N** (with elapsed-time heartbeats during a long call), validating, then publishing. Percent tracks review batches, not the analyze/publish job split. The comment is deleted when the advisory review is posted. Progress updates use the GitHub token in the action process only; they never include model output or the provider key.
+
+## Repo learnings (opt-in)
+
+Learnings are markdown notes in the **consumer git repo** under `.qastudio/learnings/`. They are not model training and not a cloud memory service. With `enable_learnings: true`, analyze loads active files from the **base** revision and injects a bounded “Repo learnings” section into the prompt (path-matched when possible). With `enable_learnings_pr: true`, a merged same-repository PR can open or update a follow-up PR on branch `qa-studio/learnings` that only changes those files. Keep both flags `false` until you have refreshed action/workflow pins per [docs/release.md](docs/release.md). # pragma: allowlist secret
+
+Example learning file:
+
+```markdown
+---
+id: billing-zero-or
+kind: false_positive # pragma: allowlist secret
+status: active
+confidence: high
+paths:
+  - "src/billing/**"
+source:
+  pr: 123
+  head: 0123456789abcdef0123456789abcdef01234567
+  merged_at: "2026-03-01T00:00:00.000Z"
+summary: Zero is a valid discount in billing
+---
+
+Do not flag `percent || 10` when domain docs treat explicit zero as valid.
+Prefer `??` only when the change is unintentional.
+```
+
+Limits enforced in code: at most 50 files considered, 2 KiB body per file, 8 KiB total injected into the prompt. Invalid files are skipped. Enabling `enable_learnings_pr` needs `contents: write` on the caller job (see [examples/review.yml](examples/review.yml)).
+
 ## Forks and reruns
 
-Same-repository PRs run on open, reopen, new commits and ready-for-review. Drafts, Dependabot and forks skip automatic review. For a fork:
+Same-repository PRs run on open, reopen, new commits, ready-for-review and (for learnings) closed. Drafts, Dependabot and forks skip automatic review. For a fork:
 
 1. Inspect the changes. Copy the **full 40-character head commit SHA** from the latest commit in the PR, not the merge commit.
 2. With write access, choose **Actions → PR review → Run workflow** on the default branch. Enter the PR number and lowercase SHA.

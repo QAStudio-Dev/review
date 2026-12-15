@@ -10,6 +10,11 @@ import {
   type Finding,
   type Request,
 } from "./contract.js";
+import {
+  formatLearningsBlock,
+  selectLearningsForDiff,
+  type Learning,
+} from "./learnings.js";
 
 export interface FileChange {
   path: string;
@@ -39,7 +44,11 @@ export interface Batch {
   request: Request;
   anchors: Set<string>;
 }
-export function prepare(files: FileChange[], config: Config) {
+export function prepare(
+  files: FileChange[],
+  config: Config,
+  learnings: Learning[] = [],
+) {
   const ignored = picomatch([...exclusions, ...config.ignore], {
     dot: true,
     nonegate: true,
@@ -79,7 +88,12 @@ export function prepare(files: FileChange[], config: Config) {
           continue;
         }
         batch = {
-          request: { version: 1, guidance: config.guidance, diff: "" },
+          request: {
+            version: 1,
+            guidance: config.guidance,
+            learnings: "",
+            diff: "",
+          },
           anchors: new Set(),
         };
         batches.push(batch);
@@ -88,6 +102,11 @@ export function prepare(files: FileChange[], config: Config) {
       batch.request.diff += text;
       for (const anchor of anchors) batch.anchors.add(anchor);
     }
+  }
+  for (const batch of batches) {
+    batch.request.learnings = formatLearningsBlock(
+      selectLearningsForDiff(learnings, batch.request.diff),
+    );
   }
   return {
     batches,
@@ -131,17 +150,27 @@ export function validateReport(
   return { summary, findings, unplaced };
 }
 
+export type ProgressEvent =
+  | { type: "batch_start"; index: number; total: number }
+  | { type: "batch_end"; index: number; total: number }
+  | { type: "validate"; total: number };
+
 export async function analyze(
   plan: Plan,
   config: Config,
   adapter: Adapter,
+  onProgress?: (event: ProgressEvent) => void | Promise<void>,
 ): Promise<Report> {
   const summaries = new Set<string>();
   const candidates: { finding: Finding; placed: boolean }[] = [];
-  for (const { request, anchors } of plan.batches) {
+  const total = plan.batches.length;
+  for (let i = 0; i < plan.batches.length; i++) {
+    const { request, anchors } = plan.batches[i]!;
+    await onProgress?.({ type: "batch_start", index: i + 1, total });
     const result = response.safeParse(await adapter(request));
     if (!result.success)
       throw Error("Invalid agent response; expected review schema.");
+    await onProgress?.({ type: "batch_end", index: i + 1, total });
     summaries.add(result.data.summary);
     for (const f of result.data.findings) {
       if (rank(f) >= priorities.indexOf(config.minSeverity)) {
@@ -149,6 +178,7 @@ export async function analyze(
       }
     }
   }
+  await onProgress?.({ type: "validate", total });
   const report: Report = {
     summary: [...summaries].join(" ").slice(0, 1800),
     findings: [],

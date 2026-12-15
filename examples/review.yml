@@ -1,7 +1,7 @@
 name: PR review
 on:
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -28,7 +28,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
     uses: qastudio-dev/review/.github/workflows/review.yml@062e09a758abc5eaaa754771dfe9067226b8a5fe
     with:
@@ -36,5 +36,9 @@ jobs:
       model: grok-4.7
       # Per-request budget (ms). Default is 20 minutes; raise for large multi-batch PRs.
       timeout_ms: "1200000"
+      # Opt-in: inject .qastudio/learnings from the PR base into analyze prompts.
+      enable_learnings: false # pragma: allowlist secret
+      # Opt-in: after merge, open/update a learnings PR under .qastudio/learnings/.
+      enable_learnings_pr: false # pragma: allowlist secret
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}

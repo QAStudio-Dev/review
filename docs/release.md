@@ -12,4 +12,6 @@ The initial package is a release candidate, not a published npm package or Marke
    - Repeat the adapter smoke check with Claude Code and a compatible endpoint. Record model IDs, review quality, failures and costs, not prompts or keys. Confirm no review is posted on missing credentials or malformed results.
 4. Only after these checks pass, choose a release tag and publish the pinned caller reference in release notes. npm publication requires control of the `@qastudio-dev` scope separately from the GitHub organization.
 
+5. **Learnings + progress pin dance:** after merging a feature that changes `action.yml` / `dist/` / the reusable workflow, refresh pins in order: (1) commit the built action, (2) retarget every `uses: qastudio-dev/review@…` inside `.github/workflows/review.yml` (and `docs/adding-an-agent.md`) to that action SHA, (3) commit the reusable workflow, (4) retarget `examples/review.yml` to the workflow SHA. Leave `enable_learnings` / `enable_learnings_pr` **false** in the example until dogfood on `QAStudio-Dev/review` is intentional. Progress comments need no flag; confirm a multi-batch PR updates and then clears the sticky comment. # pragma: allowlist secret
+
 Keyless tests use simulated agents and a local GitHub API. They cannot establish real model access, quality, billing, GitHub permission policy or cross-repository resolution.
