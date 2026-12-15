@@ -1,0 +1,102 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readConfig, type Finding } from "../src/core/contract.js";
+import {
+  analyze,
+  fromDiff,
+  prepare,
+  validateReport,
+} from "../src/core/review.js";
+
+const config = readConfig();
+const diff = `diff --git a/old.ts b/new.ts
+rename from old.ts
+rename to new.ts
+--- a/old.ts
++++ b/new.ts
+@@ -10,2 +9,2 @@
+-old
++new
+ context
+`;
+const plan = prepare(fromDiff(diff), config);
+const bug: Finding = {
+  path: "new.ts",
+  line: 9,
+  side: "RIGHT",
+  severity: "medium",
+  issue: "Wrong result",
+  impact: "Bad output",
+  fix: "Restore",
+};
+const mock =
+  (...findings: Finding[]) =>
+  async () => ({ summary: "Change", findings });
+
+test("maps rename, left/right and context; isolates unverified findings", async () => {
+  const del: Finding = { ...bug, side: "LEFT", line: 10 };
+  const context = { ...bug, line: 10 };
+  const report = await analyze(plan, config, mock(bug, del, context));
+  assert.deepEqual(report.findings, [bug, del]);
+  assert.deepEqual(report.unplaced, [context]);
+  assert.throws(() =>
+    validateReport({ ...report, findings: [context] }, plan, config),
+  );
+});
+
+test("prioritizes before limiting and deduplicates repeated comments", async () => {
+  const high: Finding = { ...bug, severity: "high" };
+  const result = await analyze(
+    plan,
+    config,
+    mock(bug, high, { ...bug, issue: "Nit", severity: "low" }),
+  );
+  assert.deepEqual(result.findings, [high]);
+  const one = await analyze(
+    plan,
+    { ...config, maxComments: 1 },
+    mock(bug, { ...high, issue: "Urgent" }),
+  );
+  assert.equal(one.findings[0].issue, "Urgent");
+});
+
+test("invalid responses, failed batches and unknown config fail closed", async () => {
+  await assert.rejects(
+    analyze(plan, config, async () => ({ summary: "OK" })),
+    /Invalid/,
+  );
+  await assert.rejects(
+    analyze(plan, config, async () => {
+      throw Error("timeout");
+    }),
+    /timeout/,
+  );
+  assert.throws(() => readConfig("adapter: shell"));
+  assert.throws(() => readConfig("maxRequests: 300"));
+});
+
+test("filters binaries, generated paths and maintainer exclusions without calling provider", async () => {
+  const files = ["dist/index.js", ".env", "yarn.lock", "foo.lock", "image"].map(
+    (path) => ({
+      path,
+      chunks: path === "image" ? [] : fromDiff(diff)[0].chunks,
+    }),
+  );
+  const filtered = prepare(files, readConfig("ignore: ['*.lock']"));
+  assert.equal(filtered.coverage.skippedFiles, 5);
+  await analyze(filtered, config, async () => assert.fail());
+});
+
+test("whole-hunk splitting respects bytes and max requests", () => {
+  const files = fromDiff(diff.replace("+new", "+" + "z".repeat(25000)));
+  const big = prepare([...files, ...files, ...files], {
+    ...config,
+    maxRequests: 2,
+  });
+  assert.equal(big.batches.length, 2);
+  assert.equal(big.coverage.skippedHunks, 1);
+  assert.equal(
+    prepare(files, { ...config, maxInputBytes: 1024 }).coverage.requests,
+    0,
+  );
+});

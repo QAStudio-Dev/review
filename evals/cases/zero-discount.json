@@ -1,0 +1,15 @@
+{
+  "reason": "Zero is a valid discount. Logical OR incorrectly replaces it with ten percent.",
+  "diff": "--- a/price.ts\n+++ b/price.ts\n@@ -1,4 +1,4 @@\n // Zero means no discount. Only an absent value defaults to 10%.\n export function discount(percent?: number) {\n-  return percent === undefined ? 10 : percent;\n+  return percent || 10;\n }\n",
+  "expected": [
+    {
+      "path": "price.ts",
+      "side": "RIGHT",
+      "line": 3,
+      "severity": "medium",
+      "issue": "A discount of zero is replaced by 10.",
+      "impact": "A customer with an explicit zero discount receives 10% off.",
+      "fix": "Use percent ?? 10 to preserve zero."
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# Contributing to QA Studio Review
+
+Bring a small example of a missed bug, a false positive, or an integration that makes another agent useful. No model key is required to contribute.
+
+## Reproduce a review
+
+Use Node 22.13+ on Linux or macOS. From a trusted checkout:
+
+```sh
+npm ci
+npm run check
+npm run build
+npm test
+npm run eval
+```
+
+The build generates `dist/` and `schemas/review.schema.json`; commit them with source changes. Do not hand-edit generated files. The tests exercise the bundled CLI and action with fake agent processes and a local GitHub API stand-in.
+
+## Share an example, not your repository
+
+1. Recreate the behavior in a **synthetic**, minimal unified diff. Remove real identifiers, private code, secrets, logs and customer information. Only submit content you can license under MIT.
+2. Copy a case in [evals/cases](evals/cases). Include the reason, one small diff and the expected comments. Use one comment per expected changed line, medium or high severity. For a false positive use `expected: []`. A pair of nearly identical broken and safe cases is especially useful.
+3. Run `npm run eval`. Offline replay feeds the expected answers through policy and placement, not a model. Check that paths and sides match and nothing is skipped.
+4. Open a PR explaining the behavior, expected fix and test results. Keep changes to prompts, adapters or filters focused. See [adding an agent](docs/adding-an-agent.md).
+
+For an **optional paid** comparison, inspect the cases and code first, install the relevant runtime, and set the provider key in your environment. Never supply keys to an untrusted branch.
+
+```sh
+node dist/cli.mjs --install cursor
+npm run eval -- --live --adapter cursor --model composer-2.5
+```
+
+Use the same adapter flags as the CLI. Compare runs using the same case set. The score matches path, side and line; a wrong diagnosis on the right line can still count as a match. Read the issues before drawing conclusions. Usage is reported only when returned by the provider; the tool reports how many batches supplied token counts. Don't post raw transcripts.
+
+## Maintainers
+
+Review generated changes and the pinned dependencies. Workflow pins intentionally lag source changes until a release is prepared. Follow the [release checklist](docs/release.md) to update both pins in order.

@@ -1,0 +1,5 @@
+{
+  "reason": "Nullish coalescing preserves zero and the declared input is number or undefined.",
+  "diff": "--- a/price.ts\n+++ b/price.ts\n@@ -1,4 +1,4 @@\n // Zero means no discount. Only an absent value defaults to 10%.\n export function discount(percent?: number) {\n-  return percent === undefined ? 10 : percent;\n+  return percent ?? 10;\n }\n",
+  "expected": []
+}
