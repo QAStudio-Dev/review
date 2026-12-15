@@ -5,8 +5,9 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "allowJs": true,
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "tests", "evals"]
+  "include": ["src", "tests", "evals", "scripts"]
 }

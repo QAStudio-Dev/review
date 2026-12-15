@@ -6,6 +6,16 @@ An open-source CodeRabbit-style PR reviewer you run yourself: your coding agent,
 
 > **Release candidate:** the examples target `qastudio-dev/review` on GitHub. The pinned commits must be available there before other repositories can call the workflow. For a different location or a squashed import, [update the pins](docs/release.md). The local CLI works from this checkout.
 
+## Staying updated
+
+Caller workflows pin a **full commit SHA**, not `@main`. When this repository refreshes pins on `main`, it cuts a [GitHub Release](https://github.com/QAStudio-Dev/review/releases) (see [CHANGELOG.md](CHANGELOG.md)) whose notes include the exact `uses: qastudio-dev/review/.github/workflows/review.yml@…` line to copy.
+
+To get notified:
+
+1. On the [review repository](https://github.com/QAStudio-Dev/review), open **Watch → Custom → Releases** (and optionally **Security alerts**).
+2. Or let Dependabot/Renovate open PRs for GitHub Actions updates if you also keep a release-tag comment next to your SHA pin.
+3. After each release, replace the SHA in your caller workflow with the one from the release notes (or from [examples/review.yml](examples/review.yml) on `main`).
+
 ## Start with Grok Build
 
 1. Create a [Grok Build API key](https://docs.grok.com/build/agents-window/security/api-keys):
