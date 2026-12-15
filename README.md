@@ -13,10 +13,10 @@ An open-source CodeRabbit-style PR reviewer you run yourself: your coding agent,
    - Prefer a **personal** fine-grained key for a solo setup, or an Enterprise **service account** key for shared CI (Team settings → API Keys → Service Accounts).
    - Create the key (**New API Key** / **Create API key**). For personal keys, include permission to sign in to the Grok Build CLI and SDK (run agents). Copy the secret once — it is not shown again.
    - In the repository you want reviewed, open **Settings → Secrets and variables → Actions**. Add a repository secret named `GROK_BUILD_API_KEY` with that value.
-2. Copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Grok Build model ID your account supports. Commit the workflow to the default branch.
+2. After a [release pin update](docs/release.md) that includes the `grok` adapter, copy [examples/review.yml](examples/review.yml) to `.github/workflows/review.yml` in that repository. Select an available Grok Build model ID your account supports. Commit the workflow to the default branch. Until those pins land, do not copy the example for `adapter: grok` — the currently published pins still resolve to the previous adapter table — and use the local CLI from this checkout instead.
 3. Open a non-draft PR from a branch in the same repository. Under **Actions → PR review**, check analysis and publishing. Results appear in the PR conversation and on changed lines.
 
-The example's provider settings are:
+The example's provider settings (after pins include `grok`) are:
 
 ```yaml
 with:
