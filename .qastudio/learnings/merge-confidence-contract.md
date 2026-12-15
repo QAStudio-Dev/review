@@ -4,16 +4,12 @@ kind: invariant
 status: active
 confidence: medium
 paths:
-  - "src/github/merge-confidence.ts"
-  - "src/github/presentation.ts"
-  - "src/github/review.ts"
-  - "tests/merge-confidence.test.ts"
-  - "tests/presentation.test.ts"
+  - ".qastudio/learnings/merge-confidence-contract.md"
 source:
-  pr: 12
-  head: a20a43504cc6ba4451c20fb0021f1e6f842ac1a2
-  merged_at: 2026-12-15T21:07:38Z
-summary: "Merge confidence uses highest severity, floors incomplete coverage, and stays non-gating."
+  pr: 13
+  head: e0947b5c84c61b14203562e7a3067377488f0950
+  merged_at: 2026-12-15T21:14:52Z
+summary: "Risk is the max severity of placed and unplaced findings; incomplete coverage floors low to medium; the review event stays informational."
 ---
 
-Risk is the highest severity across placed and unplaced findings. Incomplete coverage (no requests, skipped files, or skipped hunks) floors a low score to medium and sets readiness to incomplete. Any finding sets readiness to resolve-before-merge. A complete review with no findings is low risk and clear. Medium and high inline comments are labeled resolve-before-merge. Store the score on the review body and the published payload. The GitHub review event stays informational and must not approve or request changes.
+Preserve this merge-confidence contract. Risk is the highest severity among placed and unplaced findings. Incomplete coverage floors a low score to medium and sets readiness to incomplete. Any finding sets resolve-before-merge; medium and high inline comments are labeled resolve-before-merge. A complete review with no findings is low risk and clear. Store the score on the review body and the published payload. Keep the GitHub review event informational so confidence does not gate merge.
