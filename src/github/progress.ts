@@ -1,3 +1,5 @@
+import { progressBar } from "./presentation.js";
+
 export type ProgressPhase =
   "loading" | "batch" | "validate" | "publish" | "failed";
 
@@ -55,30 +57,43 @@ function formatElapsed(ms: number) {
 export function formatProgressBody(state: ProgressState) {
   const short = state.head.slice(0, 7);
   const pct = phasePercent(state);
+  const bar = progressBar(pct);
   const coverage =
     state.files != null
-      ? `${state.files} file(s) in plan · ${state.skippedHunks ?? 0} skipped hunk(s)`
+      ? `📁 ${state.files} file(s) in plan · ${state.skippedHunks ?? 0} skipped hunk(s)`
       : "";
+  let title = "Warming up";
   let detail = "";
   if (state.phase === "loading") {
-    detail = `Preparing diff and review plan for \`${short}\` (~${pct}%)`;
+    title = "Gathering the diff";
+    detail = `Building a review plan for \`${short}\``;
   } else if (state.phase === "batch") {
     const i = state.index ?? 1;
     const n = state.total ?? 1;
+    title = `Reading batch ${i} of ${n}`;
     const running =
       state.elapsedMs != null
-        ? `Batch ${i} running for ${formatElapsed(state.elapsedMs)} · `
+        ? `\n⏳ Still thinking… ${formatElapsed(state.elapsedMs)} on this batch`
         : "";
-    detail =
-      `Reviewing \`${short}\` — **batch ${i} of ${n}** (~${pct}%)\n${running}${coverage}`.trim();
+    detail = `Head \`${short}\`${running}${coverage ? `\n${coverage}` : ""}`;
   } else if (state.phase === "validate") {
-    detail = `Validating findings for \`${short}\` (~${pct}%)\nHanding off to publish`;
+    title = "Checking the findings";
+    detail = `Almost there — validating anchors for \`${short}\``;
   } else if (state.phase === "publish") {
-    detail = `Publishing advisory review for \`${short}\` (~${pct}%)`;
+    title = "Posting the review";
+    detail = `Writing the advisory comments for \`${short}\``;
   } else {
-    detail = `Review failed for \`${short}\``;
+    title = "Hit a snag";
+    detail = `Something went wrong while reviewing \`${short}\`. Check the Actions log for details.`;
   }
-  return `## QA Studio Review · in progress\n${detail}\n${progressMarker(state.head)}`;
+  return [
+    `## QA Studio Review · ${title}`,
+    bar,
+    detail,
+    progressMarker(state.head),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export class ProgressHeartbeat {
