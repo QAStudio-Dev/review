@@ -13,7 +13,7 @@ const head = "a".repeat(40);
 
 test("loading indicator embeds an animated gif", () => {
   const a = loadingIndicator(0);
-  assert.match(a, /progress-spinner\.gif/);
+  assert.match(a, /progress-wave\.gif/);
   assert.match(a, /<img /);
   assert.doesNotMatch(a, /%/);
 });
@@ -31,7 +31,7 @@ test("progress marker prefix matches across head SHAs", () => {
 test("formats sticky progress bodies with marker and phases", () => {
   const loading = formatProgressBody({ head, phase: "loading", files: 3 });
   assert.match(loading, /Gathering the diff/);
-  assert.match(loading, /progress-spinner\.gif/);
+  assert.match(loading, /progress-wave\.gif/);
   assert.doesNotMatch(loading, /\*\*\d+%\*\*/);
   assert.match(loading, new RegExp(progressMarker(head)));
   const batch = formatProgressBody({
@@ -45,10 +45,10 @@ test("formats sticky progress bodies with marker and phases", () => {
   });
   assert.match(batch, /Reading batch 2 of 4/);
   assert.match(batch, /1m 20s/);
-  assert.match(batch, /progress-spinner\.gif/);
+  assert.match(batch, /progress-wave\.gif/);
   const failed = formatProgressBody({ head, phase: "failed" });
   assert.match(failed, /Hit a snag/);
-  assert.doesNotMatch(failed, /progress-spinner\.gif/);
+  assert.doesNotMatch(failed, /progress-wave\.gif/);
   const validate = formatProgressBody({ head, phase: "validate" });
   assert.match(validate, /Checking the findings/);
   const publish = formatProgressBody({ head, phase: "publish" });
