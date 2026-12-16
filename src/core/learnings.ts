@@ -220,7 +220,7 @@ export function curatorPrompt(input: {
         .join("\n")
     : "(none)";
   return `You curate durable repository review learnings for future diffs.
-Return one JSON object matching this schema, without markdown: ${JSON.stringify(curatorSchema)}
+Return one filled JSON instance with real summary/changes values (never echo the schema document or keys like $schema, type, properties, required, additionalProperties), without markdown. Empty-changes example: {"summary":"Nothing durable to record.","changes":[]}. Schema: ${JSON.stringify(curatorSchema)}
 Rules:
 - Only propose learnings that help future diffs (recurring pitfalls, confirmed false-positive patterns, repo invariants). // pragma: allowlist secret
 - Do not dump the whole review into memory.

@@ -108,6 +108,35 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
+const SCHEMA_META_KEYS = new Set([
+  "$schema",
+  "type",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "definitions",
+  "$defs",
+]);
+
+/**
+ * True when the model echoed a JSON Schema document instead of a filled
+ * review/curator instance (common failure with schema-in-prompt adapters).
+ */
+export function looksLikeJsonSchemaEcho(raw: unknown): boolean {
+  const obj = asRecord(raw);
+  if (!obj) return false; // pragma: allowlist secret
+  const keys = Object.keys(obj);
+  if (!keys.length) return false; // pragma: allowlist secret
+  const meta = keys.filter((k) => SCHEMA_META_KEYS.has(k));
+  if (meta.length < 2) return false; // pragma: allowlist secret
+  const hasInstance =
+    typeof obj.summary === "string" ||
+    Array.isArray(obj.findings) ||
+    Array.isArray(obj.changes);
+  return !hasInstance;
+}
+
 function coerceLine(value: unknown): unknown {
   if (typeof value === "number" && Number.isInteger(value)) return value;
   if (typeof value === "string" && /^\d+$/.test(value.trim()))

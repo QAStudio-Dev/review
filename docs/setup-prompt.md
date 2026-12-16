@@ -50,6 +50,7 @@ Do not pin @main. Only use a full 40-character commit SHA if the user explicitly
    - Only create/update it when useful (repo-specific guidance, ignore globs, severity).
    - Keep guidance short (under ~2000 characters), correctness-focused, not style nits.
    - For Svelte/SvelteKit repos, start from examples/svelte-guidance.yml and tailor to this codebase.
+6. If the repo uses Prettier (or another Markdown formatter) that would rewrite `.qastudio/learnings/*.md`, add `.qastudio/` to `.prettierignore` (or the equivalent ignore list). Learnings are machine-generated; do not try to reformat them to match local Prettier options.
 5. Do not check out untrusted PR code in the caller. Do not enable sending secrets to fork PRs. Do not add a GitHub App, PAT for routine review, or third-party hosted reviewer.
 
 ## After writing files
@@ -59,6 +60,7 @@ Do not pin @main. Only use a full 40-character commit SHA if the user explicitly
   2. Merge the workflow to the default branch (workflow_call callers must exist on the default branch).
   3. If enable_learnings_pr is true: Settings → Actions → General → Workflow permissions → allow GitHub Actions to create and approve pull requests.
   4. If learnings_merge_token is wired: store that PAT as an Actions secret (never commit it); classic `repo` or fine-grained Contents + Pull requests write; different identity from github-actions[bot].
+  6. If Prettier (or similar) formats Markdown: ensure `.qastudio/` is in `.prettierignore` so auto-merged learnings PRs do not fail format checks.
   5. Open a non-draft same-repo PR and confirm Actions → "PR review" runs; fork PRs need manual workflow_dispatch with PR number + full head SHA.
 - Summarize which adapter/model/secret you chose and any `.qastudio/review.yml` guidance you added.
 ```

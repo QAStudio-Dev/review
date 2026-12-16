@@ -25,8 +25,13 @@ import {
 import {
   describeRepairs,
   formatSchemaFailure,
+  looksLikeJsonSchemaEcho,
   normalizeReviewResponse,
 } from "./schema-diagnostics.js";
+
+/** Appended once when the model returns a JSON Schema document instead of a review. */
+export const SCHEMA_ECHO_RETRY_NUDGE =
+  "CRITICAL: Reply with one filled review instance object that has string summary, findings array, and resolved array. Do not return the JSON Schema document or keys like $schema, type, properties, required, or additionalProperties.";
 
 // parse-diff is CJS. esbuild bundles the default import; under tsx the same
 // import can be an empty object, so fall back to createRequire for source tests.
@@ -217,6 +222,36 @@ export type ProgressEvent =
   | { type: "batch_end"; index: number; total: number }
   | { type: "validate"; total: number };
 
+function parseReviewResponse(
+  raw: unknown,
+):
+  | { success: true; data: z.infer<typeof response> }
+  | { success: false; message: string } { // pragma: allowlist secret
+  let parsed = response.safeParse(raw);
+  if (parsed.success) return parsed;
+  const first = formatSchemaFailure(
+    "Invalid agent response; expected review schema",
+    raw,
+    parsed.error,
+  );
+  console.error(first.detail);
+  const { value, repairs } = normalizeReviewResponse(raw);
+  const repaired = response.safeParse(value);
+  if (repaired.success) {
+    console.error(
+      `Recovered review schema after normalize (${describeRepairs(repairs)}).`,
+    );
+    return repaired;
+  }
+  const second = formatSchemaFailure(
+    "Invalid agent response after normalize; expected review schema",
+    value,
+    repaired.error,
+  );
+  console.error(second.detail);
+  return { success: false, message: second.message }; // pragma: allowlist secret
+}
+
 export async function analyze(
   plan: Plan,
   config: Config,
@@ -231,31 +266,22 @@ export async function analyze(
   for (let i = 0; i < plan.batches.length; i++) {
     const { request, anchors } = plan.batches[i]!;
     await onProgress?.({ type: "batch_start", index: i + 1, total });
-    const raw = await adapter(request);
-    let parsed = response.safeParse(raw);
-    if (!parsed.success) {
-      const first = formatSchemaFailure(
-        "Invalid agent response; expected review schema",
-        raw,
-        parsed.error,
+    let raw = await adapter(request);
+    let parsed = parseReviewResponse(raw);
+    if (!parsed.success && looksLikeJsonSchemaEcho(raw)) {
+      console.error(
+        "Agent returned JSON Schema instead of a review instance; retrying once.",
       );
-      console.error(first.detail);
-      const { value, repairs } = normalizeReviewResponse(raw);
-      const repaired = response.safeParse(value);
-      if (repaired.success) {
-        console.error(
-          `Recovered review schema after normalize (${describeRepairs(repairs)}).`,
-        );
-        parsed = repaired;
-      } else {
-        const second = formatSchemaFailure(
-          "Invalid agent response after normalize; expected review schema",
-          value,
-          repaired.error,
-        );
-        console.error(second.detail);
-        throw Error(second.message);
-      }
+      raw = await adapter({
+        ...request,
+        guidance: [request.guidance, SCHEMA_ECHO_RETRY_NUDGE]
+          .filter((part) => part.trim())
+          .join("\n"),
+      });
+      parsed = parseReviewResponse(raw);
+    }
+    if (!parsed.success) {
+      throw Error(parsed.message);
     }
     const batch = parsed.data;
     await onProgress?.({ type: "batch_end", index: i + 1, total });
