@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.1.7 - 2026-12-16
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@9d150cd50c53cf82df079a51a022bf17fd4fc480
+```
+
+Action steps inside the reusable workflow are pinned to `b6b1b45597faff53c966c0be3d2629950b8b284e`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- fix(learn): retry HTTP 429 for mutating GitHub methods too
+- fix(learn): scope GitHub retries to safe methods
+- docs(learnings): document merge PAT setup vs create token
+- fix(learn): retry transient GitHub fetch errors after curator idle
+
 ## v0.1.6 - 2026-12-16
 
 ## Upgrade
