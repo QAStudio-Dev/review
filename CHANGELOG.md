@@ -16,6 +16,7 @@ Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub 
 
 ## Changes since previous release
 
+- Make advisory review comments easier to skim (Verdict, What changed, Coverage with skipped paths).
 - Reuse one sticky progress comment across interrupted head SHAs.
 - Use an animated GIF spinner in sticky progress comments.
 - Clarify learn/adapter network failures in CI logs and wire dogfood learnings auto-merge token.

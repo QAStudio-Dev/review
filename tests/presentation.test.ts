@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   codeSpan,
   coverageLine,
+  coverageSection,
   findingComment,
   formatReviewBody,
   plain,
@@ -55,9 +56,10 @@ test("finding comments use severity color and clear sections", () => {
   assert.match(body, /Suggested fix/);
 });
 
-test("review body includes merge confidence and stays advisory", () => {
+test("review body is scannable with verdict, what changed, and coverage", () => {
   const body = formatReviewBody({
-    summary: "Touches pricing.",
+    summary:
+      "Touches pricing. Tests cover the discount helper. Residual risk is config defaults.",
     findings: [
       {
         path: "price.ts",
@@ -75,30 +77,47 @@ test("review body includes merge confidence and stays advisory", () => {
       skippedFiles: 1,
       skippedHunks: 0,
       requests: 1,
+      skipped: [{ path: "dist/action.mjs", reason: "ignored" }],
     },
     dataMarker: "<!-- data -->",
   });
-  assert.match(body, /Partial pass/);
-  assert.match(body, /1 thing to double-check/);
-  assert.match(body, /Merge confidence/);
+  assert.match(body, /Partial coverage/);
+  assert.match(body, /1 finding/);
+  assert.match(body, /\*\*Verdict:\*\*/);
+  assert.match(body, /### What changed/);
+  assert.match(body, /Touches pricing/);
+  assert.match(body, /### Coverage/);
+  assert.match(body, /dist\/action\.mjs/);
+  assert.match(body, /ignored path/);
+  assert.match(body, /How to read this/);
   assert.match(body, /High risk/);
-  assert.match(body, /incomplete/);
+  assert.match(body, /incomplete coverage is not a code finding/i);
   assert.match(body, /Advisory only/);
   assert.match(body, /not a GitHub approval/);
   assert.match(
     coverageLine({ files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 }),
     /1\*\* file/,
   );
+  assert.match(
+    coverageSection({
+      files: 2,
+      skippedFiles: 1,
+      skippedHunks: 0,
+      requests: 1,
+      skipped: [{ path: "spinner.gif", reason: "no_patch" }],
+    }),
+    /no text patch/,
+  );
   assert.equal(
     reviewStatus({ requests: 0, skippedFiles: 0, skippedHunks: 0 }),
-    "Nothing to chew on",
+    "Nothing to review",
   );
-  assert.match(reviewHeadline("Advisory review", 0), /looking clean/);
+  assert.match(reviewHeadline("Advisory", 0), /looking clean/);
   assert.match(loadingIndicator(0), /progress-spinner\.gif/);
   assert.doesNotMatch(loadingIndicator(0), /%/);
 
   const clean = formatReviewBody({
-    summary: "Safe rename.",
+    summary: "Safe rename. Tests unchanged. Low residual risk.",
     findings: [],
     unplaced: [],
     coverage: { files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 },
@@ -106,4 +125,5 @@ test("review body includes merge confidence and stays advisory", () => {
   });
   assert.match(clean, /Low risk/);
   assert.match(clean, /looking merge-ready/);
+  assert.match(clean, /\*\*Findings:\*\* none/);
 });

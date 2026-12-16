@@ -1,7 +1,9 @@
 import type { Finding } from "../core/contract.js";
+import type { SkippedFile } from "../core/review.js";
 import {
   assessMergeConfidence,
   formatMergeConfidence,
+  type MergeConfidence,
 } from "./merge-confidence.js";
 
 // Model output is plain text. Do not create mentions, task lists or embeds.
@@ -44,24 +46,69 @@ export function reviewStatus(coverage: {
   skippedFiles: number;
   skippedHunks: number;
 }) {
-  if (!coverage.requests) return "Nothing to chew on";
-  if (coverage.skippedFiles || coverage.skippedHunks) return "Partial pass";
-  return "Advisory review";
+  if (!coverage.requests) return "Nothing to review";
+  if (coverage.skippedFiles || coverage.skippedHunks) return "Partial coverage";
+  return "Advisory";
 }
 
 export function reviewHeadline(status: string, findingCount: number) {
-  if (status === "Nothing to chew on") {
+  if (status === "Nothing to review") {
     return `## QA Studio Review · ${status}`;
   }
   if (findingCount === 0) {
     return `## QA Studio Review · ${status} — looking clean`;
   }
   if (findingCount === 1) {
-    return `## QA Studio Review · ${status} — 1 thing to double-check`;
+    return `## QA Studio Review · ${status} — 1 finding`;
   }
-  return `## QA Studio Review · ${status} — ${findingCount} things to double-check`;
+  return `## QA Studio Review · ${status} — ${findingCount} findings`;
 }
 
+const skipReasonLabel: Record<SkippedFile["reason"], string> = {
+  ignored: "ignored path (`dist/**`, lockfiles, secrets, or config `ignore`)",
+  no_patch: "no text patch (binary, rename-only, or incomplete diff)",
+  empty: "empty path",
+  too_long: "path too long",
+  truncated: "beyond GitHub compare page",
+};
+
+export function coverageSection(coverage: {
+  files: number;
+  skippedFiles: number;
+  skippedHunks: number;
+  requests: number;
+  skipped?: SkippedFile[];
+}) {
+  const reviewed = Math.max(0, coverage.files - coverage.skippedFiles);
+  const lines = [
+    "### Coverage",
+    `- **Considered:** ${coverage.files} file${coverage.files === 1 ? "" : "s"}`,
+    `- **Reviewed:** ${reviewed} file${reviewed === 1 ? "" : "s"} · ${coverage.requests} batch${coverage.requests === 1 ? "" : "es"}`,
+  ];
+  if (coverage.skippedFiles) {
+    lines.push(
+      `- **Skipped files:** ${coverage.skippedFiles} (marks coverage incomplete automatically — not a code finding)`,
+    );
+    const listed = coverage.skipped ?? [];
+    for (const s of listed) {
+      lines.push(`  - ${codeSpan(s.path)} — ${skipReasonLabel[s.reason]}`);
+    }
+    const unlisted = coverage.skippedFiles - listed.length;
+    if (unlisted > 0) {
+      lines.push(
+        `  - _+${unlisted} more not listed (truncated compare page or list cap)_`,
+      );
+    }
+  }
+  if (coverage.skippedHunks) {
+    lines.push(
+      `- **Skipped hunks:** ${coverage.skippedHunks} (oversized or over the batch budget)`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** @deprecated Prefer coverageSection — kept for existing tests. */
 export function coverageLine(coverage: {
   files: number;
   skippedFiles: number;
@@ -85,6 +132,26 @@ export function coverageLine(coverage: {
   return bits.join(" · ");
 }
 
+function verdictLine(confidence: MergeConfidence, findingCount: number) {
+  const findings = findingCount === 0 ? "none" : `${findingCount} reported`;
+  return [
+    "**Verdict:** " +
+      [
+        confidence.risk === "low"
+          ? "🟢 Low risk"
+          : confidence.risk === "medium"
+            ? "🟠 Medium risk"
+            : "🔴 High risk",
+        confidence.readiness === "clear"
+          ? "looks merge-ready on the reviewed diff"
+          : confidence.readiness === "resolve_before_merge"
+            ? "resolve findings before merging"
+            : "coverage incomplete — skim skipped paths",
+      ].join(" · "),
+    `**Findings:** ${findings}`,
+  ].join("\n");
+}
+
 export function formatReviewBody(options: {
   summary: string;
   findings: Finding[];
@@ -94,6 +161,7 @@ export function formatReviewBody(options: {
     skippedFiles: number;
     skippedHunks: number;
     requests: number;
+    skipped?: SkippedFile[];
   };
   dataMarker: string;
 }) {
@@ -106,9 +174,11 @@ export function formatReviewBody(options: {
   });
   const parts = [
     reviewHeadline(status, count),
-    `> ${plain(options.summary)}`,
+    verdictLine(confidence, count),
+    "### What changed",
+    plain(options.summary),
+    coverageSection(options.coverage),
     formatMergeConfidence(confidence),
-    coverageLine(options.coverage),
   ];
   if (options.unplaced.length) {
     parts.push("### Couldn’t pin these to a line");

@@ -49,6 +49,16 @@ export interface Batch {
   request: Request;
   anchors: Set<string>;
 }
+
+export type SkipReason =
+  "ignored" | "no_patch" | "empty" | "too_long" | "truncated";
+export interface SkippedFile {
+  path: string;
+  reason: SkipReason;
+}
+
+const MAX_SKIPPED_LIST = 12;
+
 export function prepare(
   files: FileChange[],
   config: Config,
@@ -64,12 +74,30 @@ export function prepare(
   });
   const priorText = formatPriorFindings(memory.prior);
   const batches: Batch[] = [];
+  const skipped: SkippedFile[] = [];
   let bytes = 0,
     skippedFiles = 0,
     skippedHunks = 0;
+  const noteSkip = (path: string, reason: SkipReason) => {
+    skippedFiles++;
+    if (skipped.length < MAX_SKIPPED_LIST)
+      skipped.push({ path: path || "(empty path)", reason });
+  };
   for (const { path, chunks } of files) {
-    if (!path || ignored(path) || !chunks.length || path.length > 1024) {
-      skippedFiles++;
+    if (!path) {
+      noteSkip(path, "empty");
+      continue;
+    }
+    if (path.length > 1024) {
+      noteSkip(path.slice(0, 200) + "…", "too_long");
+      continue;
+    }
+    if (ignored(path)) {
+      noteSkip(path, "ignored");
+      continue;
+    }
+    if (!chunks.length) {
+      noteSkip(path, "no_patch");
       continue;
     }
     for (const chunk of chunks) {
@@ -126,6 +154,7 @@ export function prepare(
       files: files.length,
       skippedFiles,
       skippedHunks,
+      skipped,
       bytes,
       requests: batches.length,
     },

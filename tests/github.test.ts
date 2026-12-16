@@ -207,6 +207,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
+    // pragma: allowlist secret
     writeFileSync(eventFile, JSON.stringify(auto ? event : manual));
     writeFileSync(output, "");
     const { stdout } = await promisify(execFile)(
@@ -258,9 +259,10 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   assert.equal(reviews.length, 1);
   assert.equal(reviews[0].commit_id, head);
   assert.equal(reviews[0].event, "COMMENT");
-  assert.match(reviews[0].body, /Partial pass/);
+  assert.match(reviews[0].body, /Partial coverage/);
   assert.match(reviews[0].body, /Advisory only/);
-  assert.match(reviews[0].body, /double-check/);
+  assert.match(reviews[0].body, /What changed/);
+  assert.match(reviews[0].body, /Coverage/);
   assert.equal(reviews[0].comments[0].path, "price.ts");
   assert.equal(reviews[0].comments[0].line, 3);
   assert.equal(reviews[0].comments[0].side, "RIGHT");
@@ -594,6 +596,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     }),
   );
   async function runLearn(dry = false, mergeToken = "") { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     writeFileSync(output, "");
     await promisify(execFile)(process.execPath, ["dist/action.mjs"], {

@@ -111,6 +111,7 @@ export async function publish(
   const coverage = {
     ...publishPlan.coverage,
     requests: plan.coverage.requests,
+    skipped: publishPlan.coverage.skipped,
     skippedHunks:
       publishPlan.coverage.skippedHunks +
       (snapshot.incremental ? plan.coverage.skippedHunks : 0),

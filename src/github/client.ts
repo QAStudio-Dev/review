@@ -315,7 +315,17 @@ export class GitHub {
       memory,
     );
     if (!memory.incremental) {
-      plan.coverage.skippedFiles += Math.max(0, changedFiles - files.length);
+      const truncated = Math.max(0, changedFiles - files.length);
+      if (truncated) {
+        plan.coverage.skippedFiles += truncated;
+        // One list entry so Coverage can explain the missing compare page.
+        if (plan.coverage.skipped.length < 12) {
+          plan.coverage.skipped.push({
+            path: `(${truncated} more file${truncated === 1 ? "" : "s"} not returned by GitHub compare)`,
+            reason: "truncated",
+          });
+        }
+      }
       plan.coverage.files = changedFiles;
     }
     return plan;

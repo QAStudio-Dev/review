@@ -65,29 +65,31 @@ const riskLabel: Record<MergeRisk, string> = {
 };
 
 const readinessLine: Record<MergeReadiness, string> = {
-  clear: "No blocking issues found on the reviewed diff — looking merge-ready.",
-  resolve_before_merge: "Resolve the reported issues before merging.",
+  clear: "No findings on the reviewed diff — looking merge-ready.",
+  resolve_before_merge: "Resolve the reported findings before merging.",
   incomplete:
-    "Review coverage was incomplete — do not treat this as a clear-to-merge signal.",
+    "Some files/hunks were skipped — incomplete coverage is not a code finding by itself.",
 };
 
 export function formatMergeConfidence(confidence: MergeConfidence) {
   const details: string[] = [];
   if (confidence.blockers) {
     details.push(
-      `${confidence.blockers} high-severity issue${confidence.blockers === 1 ? "" : "s"} to resolve before merge`,
+      `${confidence.blockers} high-severity finding${confidence.blockers === 1 ? "" : "s"} to resolve before merge`,
     );
   } else if (confidence.issues) {
     details.push(
-      `${confidence.issues} issue${confidence.issues === 1 ? "" : "s"} reported`,
+      `${confidence.issues} finding${confidence.issues === 1 ? "" : "s"} reported`,
     );
   } else if (!confidence.incomplete) {
-    details.push("no issues reported");
+    details.push("no findings reported");
   }
-  if (confidence.incomplete) details.push("partial or empty coverage");
+  if (confidence.incomplete) {
+    details.push("skipped paths/hunks listed under Coverage");
+  }
 
   return [
-    "### Merge confidence",
+    "### How to read this",
     `${riskLabel[confidence.risk]} · ${readinessLine[confidence.readiness]}`,
     details.length ? `_${details.join(" · ")}_` : "",
   ]
