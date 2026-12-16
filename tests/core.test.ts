@@ -83,7 +83,9 @@ test("filters binaries, generated paths and maintainer exclusions without callin
     }),
   );
   const filtered = prepare(files, readConfig("ignore: ['*.lock']"));
-  assert.equal(filtered.coverage.skippedFiles, 5);
+  // dist/.env/locks are intentional ignores; empty-chunk "image" is a real gap.
+  assert.equal(filtered.coverage.ignoredFiles, 4);
+  assert.equal(filtered.coverage.skippedFiles, 1);
   await analyze(filtered, config, async () => assert.fail());
 });
 

@@ -259,10 +259,11 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   assert.equal(reviews.length, 1);
   assert.equal(reviews[0].commit_id, head);
   assert.equal(reviews[0].event, "COMMENT");
-  assert.match(reviews[0].body, /Partial coverage/);
+  assert.doesNotMatch(reviews[0].body, /Partial coverage/);
+  assert.match(reviews[0].body, /Code review/);
   assert.match(reviews[0].body, /Advisory only/);
   assert.match(reviews[0].body, /What changed/);
-  assert.match(reviews[0].body, /Coverage/);
+  assert.match(reviews[0].body, /Skipped files/);
   assert.equal(reviews[0].comments[0].path, "price.ts");
   assert.equal(reviews[0].comments[0].line, 3);
   assert.equal(reviews[0].comments[0].side, "RIGHT");
@@ -647,12 +648,12 @@ test("progress upsert reuses one sticky comment across head SHAs", async (t) => 
       {
         id: 1,
         user: { login: "github-actions[bot]" },
-        body: `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(oldHead)}`,
+        body: `## Code review · Reviewing the changes\n\n${progressMarker(oldHead)}`,
       },
       {
         id: 2,
         user: { login: "github-actions[bot]" },
-        body: `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(newHead)}`,
+        body: `## Code review · Reviewing the changes\n\n${progressMarker(newHead)}`,
       },
     ];
   const server = createServer(async (req, res) => {
@@ -715,7 +716,7 @@ test("progress upsert stops after another head takes over the sticky comment", a
       {
         id: 9,
         user: { login: "github-actions[bot]" },
-        body: `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(oldHead)}`,
+        body: `## Code review · Reviewing the changes\n\n${progressMarker(oldHead)}`,
       },
     ];
   let patches = 0;
@@ -767,7 +768,7 @@ test("progress upsert stops after another head takes over the sticky comment", a
   });
   assert.equal(patches, 1);
   // Newer head takes over the same sticky comment.
-  issueComments[0].body = `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(newHead)}`;
+  issueComments[0].body = `## Code review · Reviewing the changes\n\n${progressMarker(newHead)}`;
   await stale.upsertProgress({
     head: oldHead,
     phase: "batch",
@@ -799,7 +800,7 @@ test("progress ownership GET failure does not create a second sticky comment", a
       {
         id: 11,
         user: { login: "github-actions[bot]" },
-        body: `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(head)}`,
+        body: `## Code review · Reviewing the changes\n\n${progressMarker(head)}`,
       },
     ];
   let posts = 0;

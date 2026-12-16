@@ -54,6 +54,7 @@ for (const file of readdirSync(dir)
   const plan = prepare(fromDiff(test.diff), config);
   if (
     plan.batches.length !== 1 ||
+    plan.coverage.ignoredFiles ||
     plan.coverage.skippedFiles ||
     plan.coverage.skippedHunks
   ) {
