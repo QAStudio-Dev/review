@@ -130,4 +130,4 @@ Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub 
 - Define QA Studio Review contract, bounded diff batches and offline replay CLI
 - Initialize project
 
-Release notes for the GitHub Action and reusable workflow. Consumer repos pin commit SHAs; each GitHub Release lists the exact caller pin to copy. npm package versions are tracked separately until `@qastudio-dev/review` is published.
+Release notes for the GitHub Action and reusable workflow. Prefer `@v0` to track the latest 0.x release automatically; each GitHub Release also lists the exact SHA pin. npm package versions are tracked separately until `@qastudio-dev/review` is published.

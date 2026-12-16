@@ -4,6 +4,8 @@ import {
   buildReleaseNotes,
   bumpPatch,
   changelogHasVersion,
+  isSemverTag,
+  majorTagName,
   nextReleaseVersion,
   parseVersion,
   prependChangelog,
@@ -16,6 +18,11 @@ test("parses and bumps semver tags", () => {
     patch: 3,
   });
   assert.equal(parseVersion("nope"), null);
+  assert.equal(parseVersion("v0"), null);
+  assert.equal(isSemverTag("v0.1.2"), true);
+  assert.equal(isSemverTag("v0"), !1);
+  assert.equal(majorTagName("0.1.2"), "v0");
+  assert.equal(majorTagName({ major: 1, minor: 0, patch: 0 }), "v1");
   assert.deepEqual(bumpPatch({ major: 0, minor: 1, patch: 0 }), {
     major: 0,
     minor: 1,
@@ -25,7 +32,10 @@ test("parses and bumps semver tags", () => {
 
 test("chooses the next release version from tags or package.json", () => {
   assert.equal(
-    nextReleaseVersion({ tags: ["v0.1.2", "v0.1.1"], packageVersion: "0.1.0" }),
+    nextReleaseVersion({
+      tags: ["v0", "v0.1.2", "v0.1.1"],
+      packageVersion: "0.1.0",
+    }),
     "0.1.3",
   );
   assert.equal(
@@ -34,7 +44,7 @@ test("chooses the next release version from tags or package.json", () => {
   );
 });
 
-test("release notes tell consumers which workflow SHA to pin", () => {
+test("release notes recommend @v0 and include the SHA pin", () => {
   const actionSha = "a".repeat(40);
   const workflowSha = "b".repeat(40);
   const notes = buildReleaseNotes({
@@ -45,13 +55,17 @@ test("release notes tell consumers which workflow SHA to pin", () => {
   });
   assert.match(
     notes,
+    /uses: qastudio-dev\/review\/\.github\/workflows\/review\.yml@v0/,
+  );
+  assert.match(
+    notes,
     new RegExp(
       `uses: qastudio-dev/review/\\.github/workflows/review\\.yml@${workflowSha}`,
     ),
   );
   assert.match(notes, new RegExp(actionSha));
   assert.match(notes, /Add merge confidence wording/);
-  assert.match(notes, /Watch \*\*Releases\*\* on this repository/);
+  assert.match(notes, /force-moves `v0`/);
 });
 
 test("prepends changelog entries under a stable title", () => {

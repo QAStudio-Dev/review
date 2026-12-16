@@ -69,7 +69,7 @@ reviews:
     - path: 'action.yml'
       instructions: |
         Composite action inputs must stay minimal and documented. Do not widen secret inheritance.
-        Prefer pinned reusable workflow commits over floating refs.
+        Prefer `@v0` (floating major) or a full commit SHA for this reusable workflow; do not pin `@main`.
 
     - path: '.github/workflows/**/*.yml'
       instructions: |

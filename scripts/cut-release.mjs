@@ -37,6 +37,22 @@ export function bumpPatch(version) {
   };
 }
 
+/** Floating major tag consumers can pin (`@v0`) while we stay on the 0.x line. */
+export function majorTagName(version) {
+  const parsed =
+    typeof version === "string"
+      ? parseVersion(version.startsWith("v") ? version : `v${version}`)
+      : version;
+  if (!parsed) {
+    throw new Error(`Cannot derive major tag from version: ${version}`);
+  }
+  return `v${parsed.major}`;
+}
+
+export function isSemverTag(tag) {
+  return Boolean(parseVersion(tag));
+}
+
 export function nextReleaseVersion({ tags, packageVersion }) {
   const parsedTags = tags
     .map(parseVersion)
@@ -61,10 +77,17 @@ export function buildReleaseNotes({
   changes,
   slug = DEFAULT_REPO_SLUG,
 }) {
+  const major = majorTagName(version);
   const lines = [
     `## Upgrade`,
     ``,
-    `Consumer repositories pin **commit SHAs** (not floating branches). Update your caller workflow to:`,
+    `Prefer the floating major tag so callers stay on the latest ${major}.x release:`,
+    ``,
+    "```yaml",
+    `uses: ${slug}/.github/workflows/review.yml@${major}`,
+    "```",
+    ``,
+    `For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:`,
     ``,
     "```yaml",
     `uses: ${slug}/.github/workflows/review.yml@${workflowSha}`,
@@ -72,7 +95,7 @@ export function buildReleaseNotes({
     ``,
     `Action steps inside the reusable workflow are pinned to \`${actionSha}\`.`,
     ``,
-    `Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub Actions) to hear about the next pin bump.`,
+    `Each release force-moves \`${major}\` to this workflow commit. Watch **Releases** if you pin SHAs instead.`,
     ``,
     `## Changes since previous release`,
     ``,
@@ -209,6 +232,39 @@ function createGithubRelease(root, { tag, workflowSha, notes }) {
 }
 
 /**
+ * Force-move the floating major tag (v0, v1, …) to the released workflow commit.
+ * Consumers pin `@v0` in GitHub Actions to always pull the latest compatible release.
+ */
+export function moveMajorTag(root, { version, workflowSha, publish = !1 }) {
+  assertShaLike(workflowSha);
+  const major = majorTagName(version);
+  if (!publish) {
+    return { tag: major, workflowSha, published: !1 };
+  }
+  try {
+    git(root, ["tag", "-d", major]);
+  } catch {
+    // Major tag may not exist locally yet.
+  }
+  git(root, [
+    "tag",
+    "-a",
+    major,
+    workflowSha,
+    "-m",
+    `QA Studio Review ${major} (tracks latest ${major}.x)`,
+  ]);
+  git(root, ["push", "--force", "origin", `refs/tags/${major}`]);
+  return { tag: major, workflowSha, published: true };
+}
+
+function assertShaLike(sha) {
+  if (!/^[a-f0-9]{40}$/.test(sha)) {
+    throw new Error("workflowSha must be a full lowercase SHA.");
+  }
+}
+
+/**
  * @param {{ root: string, actionSha: string, workflowSha: string, publish?: boolean }} opts
  */
 export function cutRelease(opts) {
@@ -232,7 +288,7 @@ export function cutRelease(opts) {
     );
   }
 
-  const tags = listTags(root);
+  const tags = listTags(root).filter(isSemverTag);
   const tagsAtTarget = git(root, [
     "tag",
     "-l",
@@ -241,7 +297,8 @@ export function cutRelease(opts) {
     workflowSha,
   ])
     .split("\n")
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter(isSemverTag);
 
   const packageVersion = JSON.parse(
     fs.readFileSync(path.join(root, PACKAGE_PATH), "utf8"),
@@ -254,15 +311,23 @@ export function cutRelease(opts) {
     const existingTag = tagsAtTarget[0];
     if (releaseLookup(root, existingTag) === "exists") {
       const existing = parseVersion(existingTag);
+      const resolvedVersion = existing
+        ? formatVersion(existing)
+        : existingTag.replace(/^v/, "");
+      const major = moveMajorTag(root, {
+        version: resolvedVersion,
+        workflowSha,
+        publish: opts.publish,
+      });
       return {
         skipped: true,
         reason: `workflowSha already released as ${tagsAtTarget.join(", ")}`,
         tag: existingTag,
-        version: existing
-          ? formatVersion(existing)
-          : existingTag.replace(/^v/, ""),
+        version: resolvedVersion,
         actionSha,
         workflowSha,
+        majorTag: major.tag,
+        majorTagPublished: major.published,
       };
     }
     // Tag exists without a GitHub Release — resume create.
@@ -272,11 +337,18 @@ export function cutRelease(opts) {
     resumeExistingTag = true;
   } else if (tags.includes(tag)) {
     if (releaseLookup(root, tag) === "exists") {
+      const major = moveMajorTag(root, {
+        version,
+        workflowSha,
+        publish: opts.publish,
+      });
       return {
         skipped: true,
         reason: `tag ${tag} already exists`,
         tag,
         version,
+        majorTag: major.tag,
+        majorTagPublished: major.published,
       };
     }
     resumeExistingTag = true;
@@ -320,6 +392,8 @@ export function cutRelease(opts) {
       changelogWritten: shouldWriteChangelog,
       published: !1,
       resumeExistingTag,
+      majorTag: majorTagName(version),
+      majorTagPublished: !1,
     };
   }
 
@@ -344,6 +418,11 @@ export function cutRelease(opts) {
   }
 
   createGithubRelease(root, { tag, workflowSha, notes });
+  const major = moveMajorTag(root, {
+    version,
+    workflowSha,
+    publish: true,
+  });
 
   return {
     skipped: !1,
@@ -355,6 +434,8 @@ export function cutRelease(opts) {
     changelogWritten: shouldWriteChangelog,
     published: true,
     resumeExistingTag,
+    majorTag: major.tag,
+    majorTagPublished: major.published,
   };
 }
 

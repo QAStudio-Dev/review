@@ -8,13 +8,15 @@ An open-source CodeRabbit-style PR reviewer you run yourself: your coding agent,
 
 ## Staying updated
 
-Caller workflows pin a **full commit SHA**, not `@main`. When this repository refreshes pins on `main`, it cuts a [GitHub Release](https://github.com/QAStudio-Dev/review/releases) (see [CHANGELOG.md](CHANGELOG.md)) whose notes include the exact `uses: qastudio-dev/review/.github/workflows/review.yml@…` line to copy.
+Prefer the floating major tag so your workflow always pulls the latest compatible release:
 
-To get notified:
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
 
-1. On the [review repository](https://github.com/QAStudio-Dev/review), open **Watch → Custom → Releases** (and optionally **Security alerts**).
-2. Or let Dependabot/Renovate open PRs for GitHub Actions updates if you also keep a release-tag comment next to your SHA pin.
-3. After each release, replace the SHA in your caller workflow with the one from the release notes (or from [examples/review.yml](examples/review.yml) on `main`).
+Each successful pin refresh on `main` cuts a [GitHub Release](https://github.com/QAStudio-Dev/review/releases) (`v0.x.y`) and force-moves `v0` to that workflow commit. Do not pin `@main`.
+
+For a fixed pin (audits, Dependabot/Renovate), use the full commit SHA from the release notes (see [CHANGELOG.md](CHANGELOG.md)). To get notified of SHA bumps: **Watch → Custom → Releases** on this repository.
 
 ## Start with Grok Build
 

@@ -30,7 +30,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: qastudio-dev/review/.github/workflows/review.yml@15c47f5da63f5d476e0a65bd121ae048ec999673
+    # Floating major tag: always tracks the latest v0.x release on this repo.
+    uses: qastudio-dev/review/.github/workflows/review.yml@v0
     with:
       adapter: grok
       model: grok-4.7
