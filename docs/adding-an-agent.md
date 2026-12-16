@@ -18,7 +18,7 @@ Copy the [reusable workflow](../.github/workflows/review.yml) into a trusted rep
 
 ```yaml
 - id: prepare
-  uses: qastudio-dev/review@1411228d868c4793fdcf1915710cf5138b23ddec
+  uses: qastudio-dev/review@102a75fa697e62edc58de520a97921f060fafa65
   with:
     mode: prepare
     token: ${{ github.token }}
@@ -31,7 +31,7 @@ Copy the [reusable workflow](../.github/workflows/review.yml) into a trusted rep
     CUSTOM_AGENT_KEY: ${{ secrets.review_api_key }}
 - id: review
   if: steps.prepare.outputs.requests != ''
-  uses: qastudio-dev/review@1411228d868c4793fdcf1915710cf5138b23ddec
+  uses: qastudio-dev/review@102a75fa697e62edc58de520a97921f060fafa65
   with:
     mode: collect
     token: ${{ github.token }}
