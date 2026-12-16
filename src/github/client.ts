@@ -130,6 +130,82 @@ const marker = (sha: string) => `<!-- qa-studio-review:${sha} -->`;
 export const reviewDataMarker = (payload: string) =>
   `<!-- qa-studio-review-data:${payload} -->`;
 
+const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
+
+function errorChainText(error: unknown) {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; current != null && depth < 4; depth++) {
+    if (current instanceof Error) {
+      parts.push(current.message);
+      const code = (current as NodeJS.ErrnoException).code;
+      if (code) parts.push(code);
+      current = current.cause;
+      continue;
+    }
+    parts.push(String(current));
+    break;
+  }
+  return parts.join(" ");
+}
+
+/** Safe to replay after an ambiguous response (no side effects). */
+export function isIdempotentGitHubMethod(method: string) {
+  return method === "GET" || method === "HEAD";
+}
+
+/**
+ * Failures that likely never reached GitHub — safe to retry for any method.
+ * Socket resets after send are ambiguous and are not included.
+ */
+export function isPreConnectGitHubTransportError(error: unknown) {
+  return /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH/i.test(
+    errorChainText(error),
+  );
+}
+
+/** Transport failures worth retrying on idempotent requests (idle keep-alive drops). */
+export function isTransientGitHubTransportError(error: unknown) {
+  return /UND_ERR_SOCKET|ECONNRESET|EPIPE|ETIMEDOUT|other side closed|socket hang up|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH/i.test(
+    errorChainText(error),
+  );
+}
+
+export function isTransientGitHubStatus(status: number) {
+  return TRANSIENT_STATUS.has(status);
+}
+
+function retryDelayMs(attempt: number) {
+  const base = 200 * 4 ** (attempt - 1);
+  return base + Math.floor(Math.random() * 100);
+}
+
+/** Honor Retry-After when present; cap so Actions jobs do not hang. */
+function statusRetryDelayMs(res: Response, attempt: number) {
+  if (res.status === 429) {
+    const header = res.headers.get("retry-after");
+    if (header) {
+      const seconds = Number(header);
+      if (Number.isFinite(seconds) && seconds >= 0)
+        return Math.min(seconds * 1000, 60_000);
+      const when = Date.parse(header);
+      if (!Number.isNaN(when))
+        return Math.min(Math.max(when - Date.now(), 0), 60_000);
+    }
+  }
+  return retryDelayMs(attempt);
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function shouldRetryTransport(method: string, error: unknown) {
+  if (isIdempotentGitHubMethod(method))
+    return isTransientGitHubTransportError(error);
+  return isPreConnectGitHubTransportError(error);
+}
+
 export class GitHub {
   readonly path: string;
   readonly marker: string;
@@ -162,37 +238,66 @@ export class GitHub {
     const url = path.startsWith("http")
       ? path
       : `${this.api}/repos/${this.target.repository}${path}`;
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method,
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        body:
-          options.data === undefined || options.data === null
-            ? undefined
-            : JSON.stringify(options.data),
-        redirect: "error",
-        signal: AbortSignal.timeout(30000),
-      });
-    } catch (error) {
-      throw Error(
-        describeNetworkFailure(error, `GitHub ${method} ${path} network error`),
-      );
+    const maxAttempts = 3;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method,
+          headers: {
+            Authorization: `Bearer ${this.token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+          },
+          body:
+            options.data === undefined || options.data === null
+              ? undefined
+              : JSON.stringify(options.data),
+          redirect: "error",
+          signal: AbortSignal.timeout(30000),
+        });
+      } catch (error) {
+        lastError = error;
+        if (attempt < maxAttempts && shouldRetryTransport(method, error)) {
+          await sleep(retryDelayMs(attempt));
+          continue;
+        }
+        throw Error(
+          describeNetworkFailure(
+            error,
+            `GitHub ${method} ${path} network error`,
+          ),
+        );
+      }
+      if (options.optional && res.status === 404) return null as T;
+      // 429 means GitHub refused the call — safe to replay for any method.
+      // 502/503/504 are ambiguous after a write may have landed — GET/HEAD only.
+      if (
+        attempt < maxAttempts &&
+        (res.status === 429 ||
+          (isIdempotentGitHubMethod(method) &&
+            isTransientGitHubStatus(res.status)))
+      ) {
+        await sleep(statusRetryDelayMs(res, attempt));
+        continue;
+      }
+      if (!res.ok)
+        throw Error(
+          `GitHub returned HTTP ${res.status}. Check permissions, revision and rate limits.`,
+        );
+      if (res.status === 204 || options.raw) return undefined as T;
+      const text = await res.text();
+      if (!text) return undefined as T;
+      return JSON.parse(text) as T;
     }
-    if (options.optional && res.status === 404) return null as T;
-    if (!res.ok)
-      throw Error(
-        `GitHub returned HTTP ${res.status}. Check permissions, revision and rate limits.`,
-      );
-    if (res.status === 204 || options.raw) return undefined as T;
-    const text = await res.text();
-    if (!text) return undefined as T;
-    return JSON.parse(text) as T;
+    throw Error(
+      describeNetworkFailure(
+        lastError ?? Error("exhausted retries"),
+        `GitHub ${method} ${path} network error`,
+      ),
+    );
   }
 
   async fresh(base?: string) {
