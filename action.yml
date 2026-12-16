@@ -2,7 +2,7 @@ name: QA Studio Review
 description: Review a pull request with your own coding agent or model key.
 branding:
   icon: git-pull-request
-  color: blue
+  color: red
 inputs:
   mode:
     description: install, analyze, publish, prepare, collect or learn
