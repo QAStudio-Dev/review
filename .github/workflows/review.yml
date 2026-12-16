@@ -48,13 +48,13 @@ jobs:
       report: ${{ steps.review.outputs.report }}
     steps:
       - name: Install pinned agent runtime
-        uses: qastudio-dev/review@102a75fa697e62edc58de520a97921f060fafa65
+        uses: qastudio-dev/review@0a79163cab4a7c4239eee80ae1e0e11bed6467e2
         with:
           mode: install
           adapter: ${{ inputs.adapter }}
       - name: Analyze approved diff
         id: review
-        uses: qastudio-dev/review@102a75fa697e62edc58de520a97921f060fafa65
+        uses: qastudio-dev/review@0a79163cab4a7c4239eee80ae1e0e11bed6467e2
         with:
           mode: analyze
           adapter: ${{ inputs.adapter }}
@@ -77,7 +77,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Revalidate and post advisory review
-        uses: qastudio-dev/review@102a75fa697e62edc58de520a97921f060fafa65
+        uses: qastudio-dev/review@0a79163cab4a7c4239eee80ae1e0e11bed6467e2
         with:
           mode: publish
           token: ${{ github.token }}
@@ -99,13 +99,13 @@ jobs:
       pull-requests: write
     steps:
       - name: Install pinned agent runtime
-        uses: qastudio-dev/review@102a75fa697e62edc58de520a97921f060fafa65
+        uses: qastudio-dev/review@0a79163cab4a7c4239eee80ae1e0e11bed6467e2
         with:
           mode: install
           adapter: ${{ inputs.adapter }}
       - name: Curate learnings from merged review
         id: learn
-        uses: qastudio-dev/review@102a75fa697e62edc58de520a97921f060fafa65
+        uses: qastudio-dev/review@0a79163cab4a7c4239eee80ae1e0e11bed6467e2
         with:
           mode: learn
           adapter: ${{ inputs.adapter }}

@@ -131,7 +131,7 @@ test("review body is scannable with verdict, what changed, and coverage", () => 
     "Nothing to review",
   );
   assert.match(reviewHeadline("Advisory", 0), /looking clean/);
-  assert.match(loadingIndicator(0), /progress-spinner\.gif/);
+  assert.match(loadingIndicator(0), /progress-wave\.gif/);
   assert.doesNotMatch(loadingIndicator(0), /%/);
 
   const clean = formatReviewBody({
