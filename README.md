@@ -136,6 +136,8 @@ Do not flag `percent || 10` when domain docs treat explicit zero as valid.
 Prefer `??` only when the change is unintentional.
 ```
 
+**Formatting:** these files are machine-written with a fixed YAML front matter + Markdown body. If this repo runs Prettier (or similar) over all Markdown, add `.qastudio/` to `.prettierignore` (and any other format-check ignore lists). Consumer formatters disagree on tabs, quotes, and wrap width, so the learn job cannot match every config; ignoring the directory avoids format-check failures on auto-merged learnings PRs.
+
 Limits: at most 50 files considered, 2 KiB body per file, 8 KiB total in the prompt. Invalid files are skipped. `enable_learnings_pr` needs `contents: write` on the caller (see the example) plus the Actions setting that allows workflows to create PRs.
 
 ## Forks and reruns

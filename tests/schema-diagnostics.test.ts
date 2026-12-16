@@ -6,11 +6,21 @@ import {
   describeRepairs,
   formatSchemaFailure,
   formatZodIssues,
+  looksLikeJsonSchemaEcho,
   normalizeReviewResponse,
   valueKind,
 } from "../src/core/schema-diagnostics.js";
-import { analyze, fromDiff, prepare } from "../src/core/review.js";
-import { response as reviewResponse } from "../src/core/contract.js";
+import {
+  analyze,
+  fromDiff,
+  prepare,
+  SCHEMA_ECHO_RETRY_NUDGE,
+} from "../src/core/review.js";
+import {
+  prompt,
+  schema as reviewJsonSchema,
+  response as reviewResponse,
+} from "../src/core/contract.js";
 
 const config = readConfig();
 const plan = prepare(
@@ -140,6 +150,77 @@ test("normalize does not rewrite findings: null into an empty clean review", () 
   });
   assert.equal((value as { findings: unknown }).findings, null);
   assert.equal(reviewResponse.safeParse(value).success, false); // pragma: allowlist secret
+});
+
+test("looksLikeJsonSchemaEcho detects schema documents, not review instances", () => {
+  assert.equal(looksLikeJsonSchemaEcho(reviewJsonSchema), true);
+  assert.equal(
+    looksLikeJsonSchemaEcho({
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      properties: {},
+      required: ["summary"],
+      additionalProperties: false, // pragma: allowlist secret
+    }),
+    true,
+  );
+  assert.equal(
+    looksLikeJsonSchemaEcho({
+      summary: "ok",
+      findings: [],
+      resolved: [],
+    }),
+    false, // pragma: allowlist secret
+  );
+  assert.equal(looksLikeJsonSchemaEcho({ summary: "only summary" }), false); // pragma: allowlist secret
+  assert.equal(looksLikeJsonSchemaEcho(null), false); // pragma: allowlist secret
+});
+
+test("prompt asks for a filled instance and includes an empty-findings example", () => {
+  const text = prompt(plan.batches[0]!.request);
+  assert.match(text, /filled JSON instance/);
+  assert.match(text, /never echo the schema document/);
+  assert.match(text, /"findings":\[]/);
+  assert.match(text, /"resolved":\[]/);
+});
+
+test("analyze retries once after JSON Schema echo then succeeds", async () => {
+  const bug: Finding = {
+    path: "a.ts",
+    line: 1,
+    side: "RIGHT",
+    severity: "medium",
+    issue: "Wrong result",
+    impact: "Bad output",
+    fix: "Restore",
+  };
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+  let calls = 0;
+  try {
+    const report = await analyze(plan, config, async (request) => {
+      calls++;
+      if (calls === 1) return reviewJsonSchema;
+      assert.ok(request.guidance.includes(SCHEMA_ECHO_RETRY_NUDGE));
+      return {
+        summary: "Recovered after schema echo",
+        findings: [bug],
+        resolved: [],
+      };
+    });
+    assert.equal(calls, 2);
+    assert.equal(report.findings[0]?.issue, "Wrong result");
+    assert.ok(
+      errors.some((line) =>
+        line.includes("JSON Schema instead of a review instance"),
+      ),
+    );
+  } finally {
+    console.error = original;
+  }
 });
 
 test("analyze recovers after normalize and logs diagnostics on hard failure", async () => {

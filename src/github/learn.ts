@@ -8,8 +8,14 @@ import {
 import { extractReviewData } from "../core/memory.js";
 import type { createJsonAdapter } from "../adapters.js";
 import { formatActionError } from "../adapters.js";
-import { formatSchemaFailure } from "../core/schema-diagnostics.js";
+import {
+  formatSchemaFailure,
+  looksLikeJsonSchemaEcho,
+} from "../core/schema-diagnostics.js";
 import { GitHub } from "./client.js";
+
+const CURATOR_SCHEMA_ECHO_NUDGE =
+  "CRITICAL: Reply with one filled curator instance that has string summary and changes array. Do not return the JSON Schema document or keys like $schema, type, properties, required, or additionalProperties.";
 
 function findingsText(
   data: {
@@ -60,24 +66,36 @@ export async function learn(
   const paths = await client.comparePaths(options.baseSha, client.target.head);
 
   console.log("Learnings: calling curator…");
+  const promptText = curatorPrompt({
+    reviewSummary: data?.summary ?? review.body ?? "",
+    findings: findingsText(data, comments),
+    existing,
+    paths,
+    pr: client.target.number,
+    head: client.target.head,
+    mergedAt: options.mergedAt,
+  });
   let raw: unknown;
   try {
-    raw = await options.complete(
-      curatorPrompt({
-        reviewSummary: data?.summary ?? review.body ?? "",
-        findings: findingsText(data, comments),
-        existing,
-        paths,
-        pr: client.target.number,
-        head: client.target.head,
-        mergedAt: options.mergedAt,
-      }),
-    );
+    raw = await options.complete(promptText);
   } catch (error) {
     throw Error(`Learnings curator failed: ${formatActionError(error)}`);
   }
 
-  const parsed = curatorResponse.safeParse(raw);
+  let parsed = curatorResponse.safeParse(raw);
+  if (!parsed.success && looksLikeJsonSchemaEcho(raw)) {
+    console.error(
+      "Curator returned JSON Schema instead of an instance; retrying once.",
+    );
+    try {
+      raw = await options.complete(
+        `${promptText}\n${CURATOR_SCHEMA_ECHO_NUDGE}`,
+      );
+    } catch (error) {
+      throw Error(`Learnings curator failed: ${formatActionError(error)}`);
+    }
+    parsed = curatorResponse.safeParse(raw);
+  }
   if (!parsed.success) {
     const failure = formatSchemaFailure(
       "Invalid curator response",
