@@ -247,15 +247,31 @@ export function formatReviewBody(options: {
 export const PROGRESS_INDICATOR_URL =
   "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/progress-wave.gif";
 
+/** Charcoal facets — readable on light GitHub (default / fallback). */
 export const QA_STUDIO_MARK_URL =
   "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/qa-studio-mark.png";
+
+/** Silver facets — readable on dark GitHub. */
+export const QA_STUDIO_MARK_ON_DARK_URL =
+  "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/qa-studio-mark-on-dark.png";
 
 // Public marketing site (split so secret scanners do not treat the URL as an env value).
 export const QA_STUDIO_SITE_URL = ["https://", "qastudio", ".dev"].join("");
 
-/** Linked QA Studio mark for progress + final review bodies. */
+/**
+ * Linked QA Studio mark for progress + final review bodies.
+ * Uses GitHub’s theme-aware `<picture>` so charcoal shows on light UI and
+ * silver on dark UI (the previous single light mark washed out on light GitHub).
+ */
 export function brandHeader() {
-  return `[![QA Studio](${QA_STUDIO_MARK_URL})](${QA_STUDIO_SITE_URL})`;
+  return [
+    `<a href="${QA_STUDIO_SITE_URL}">`,
+    "<picture>",
+    `<source media="(prefers-color-scheme: dark)" srcset="${QA_STUDIO_MARK_ON_DARK_URL}">`,
+    `<img alt="QA Studio" src="${QA_STUDIO_MARK_URL}" width="80" height="49">`,
+    "</picture>",
+    "</a>",
+  ].join("");
 }
 
 export function loadingIndicator(_elapsedMs = 0) {

@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  QA_STUDIO_MARK_ON_DARK_URL,
   QA_STUDIO_MARK_URL,
+  brandHeader,
   codeSpan,
   coverageLine,
   coverageSection,
@@ -12,6 +14,18 @@ import {
   reviewHeadline,
   reviewStatus,
 } from "../src/github/presentation.js";
+
+test("brand header switches mark with GitHub color scheme", () => {
+  const header = brandHeader();
+  assert.match(header, /<picture>/);
+  assert.match(header, /prefers-color-scheme: dark/);
+  assert.match(header, new RegExp(QA_STUDIO_MARK_URL.replace(/\./g, "\\.")));
+  assert.match(
+    header,
+    new RegExp(QA_STUDIO_MARK_ON_DARK_URL.replace(/\./g, "\\.")),
+  );
+  assert.match(header, /alt="QA Studio"/);
+});
 
 test("escapes model text so markdown and mentions stay inert", () => {
   assert.match(plain("see @admin and **boom**"), /@\u200badmin/);
@@ -100,6 +114,8 @@ test("ignored-only paths are Advisory, not Partial, with plain skipped list", ()
   assert.match(body, /Advisory only/);
   assert.match(body, /not a GitHub approval/);
   assert.match(body, new RegExp(QA_STUDIO_MARK_URL.replace(/\./g, "\\.")));
+  assert.match(body, new RegExp(QA_STUDIO_MARK_ON_DARK_URL.replace(/\./g, "\\.")));
+  assert.match(body, /prefers-color-scheme: dark/);
   assert.match(
     coverageLine({ files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 }),
     /1\*\* file/,
