@@ -79,3 +79,23 @@ test("intentional ignores alone are not incomplete", () => {
   assert.equal(c.readiness, "clear");
   assert.equal(c.incomplete, false); // pragma: allowlist secret
 });
+
+test("ignore-only PRs with zero requests are not incomplete", async () => {
+  const { prepare } = await import("../src/core/review.js");
+  const { readConfig } = await import("../src/core/contract.js");
+  const plan = prepare(
+    [{ path: "dist/out.js", chunks: [] }],
+    readConfig(""),
+  );
+  assert.equal(plan.coverage.ignoredFiles, 1);
+  assert.equal(plan.coverage.skippedFiles, 0);
+  assert.equal(plan.coverage.requests, 0);
+  const c = assessMergeConfidence({
+    findings: [],
+    unplaced: [],
+    coverage: plan.coverage,
+  });
+  assert.equal(c.incomplete, false); // pragma: allowlist secret
+  assert.equal(c.risk, "low");
+  assert.equal(c.readiness, "clear");
+});

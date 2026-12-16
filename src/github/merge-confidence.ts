@@ -19,17 +19,15 @@ export interface MergeConfidence {
 
 const rank = (severity: Finding["severity"]) => priorities.indexOf(severity);
 
-/** True coverage gaps only — intentional ignores do not mark incomplete. */
+/**
+ * True coverage gaps only.
+ * Intentional ignores and ignore-only PRs (requests === 0 with no gaps) are not incomplete.
+ */
 export function isIncompleteCoverage(coverage: {
-  requests: number;
   skippedFiles: number;
   skippedHunks: number;
 }) {
-  return (
-    coverage.requests === 0 ||
-    coverage.skippedFiles > 0 ||
-    coverage.skippedHunks > 0
-  );
+  return coverage.skippedFiles > 0 || coverage.skippedHunks > 0;
 }
 
 /** Derive merge confidence from published findings and review coverage. */
