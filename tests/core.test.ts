@@ -63,7 +63,7 @@ test("prioritizes before limiting and deduplicates repeated comments", async () 
 test("invalid responses, failed batches and unknown config fail closed", async () => {
   await assert.rejects(
     analyze(plan, config, async () => ({ summary: "OK" })),
-    /Invalid/,
+    /Invalid agent response after normalize/,
   );
   await assert.rejects(
     analyze(plan, config, async () => {
