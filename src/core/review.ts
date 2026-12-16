@@ -1,4 +1,6 @@
-import parse from "parse-diff";
+import { createRequire } from "node:module";
+import parseDiff from "parse-diff";
+import type { Chunk, File } from "parse-diff";
 import picomatch from "picomatch";
 import { z } from "zod";
 import {
@@ -20,10 +22,24 @@ import {
   carryForward,
   formatPriorFindings,
 } from "./memory.js";
+import {
+  describeRepairs,
+  formatSchemaFailure,
+  normalizeReviewResponse,
+} from "./schema-diagnostics.js";
+
+// parse-diff is CJS. esbuild bundles the default import; under tsx the same
+// import can be an empty object, so fall back to createRequire for source tests.
+const parse: (diff: string | undefined) => File[] =
+  typeof parseDiff === "function"
+    ? (parseDiff as (diff: string | undefined) => File[])
+    : (createRequire(import.meta.url)("parse-diff") as (
+        diff: string | undefined,
+      ) => File[]);
 
 export interface FileChange {
   path: string;
-  chunks: parse.Chunk[];
+  chunks: Chunk[];
 }
 
 export function fromDiff(diff: string): FileChange[] {
@@ -212,13 +228,37 @@ export async function analyze(
   for (let i = 0; i < plan.batches.length; i++) {
     const { request, anchors } = plan.batches[i]!;
     await onProgress?.({ type: "batch_start", index: i + 1, total });
-    const result = response.safeParse(await adapter(request));
-    if (!result.success)
-      throw Error("Invalid agent response; expected review schema.");
+    const raw = await adapter(request);
+    let parsed = response.safeParse(raw);
+    if (!parsed.success) {
+      const first = formatSchemaFailure(
+        "Invalid agent response; expected review schema",
+        raw,
+        parsed.error,
+      );
+      console.error(first.detail);
+      const { value, repairs } = normalizeReviewResponse(raw);
+      const repaired = response.safeParse(value);
+      if (repaired.success) {
+        console.error(
+          `Recovered review schema after normalize (${describeRepairs(repairs)}).`,
+        );
+        parsed = repaired;
+      } else {
+        const second = formatSchemaFailure(
+          "Invalid agent response after normalize; expected review schema",
+          value,
+          repaired.error,
+        );
+        console.error(second.detail);
+        throw Error(second.message);
+      }
+    }
+    const batch = parsed.data;
     await onProgress?.({ type: "batch_end", index: i + 1, total });
-    summaries.add(result.data.summary);
-    for (const index of result.data.resolved) resolved.add(index);
-    for (const f of result.data.findings) {
+    summaries.add(batch.summary);
+    for (const index of batch.resolved) resolved.add(index);
+    for (const f of batch.findings) {
       if (rank(f) >= priorities.indexOf(config.minSeverity)) {
         candidates.push({ finding: f, placed: anchors.has(location(f)) });
       }

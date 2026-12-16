@@ -22,6 +22,8 @@ Each release force-moves `v0` to this workflow commit. Watch **Releases** if you
 
 ## Changes since previous release
 
+- fix(review): log sanitized schema diagnostics on invalid agent replies, and recover common model drift (extra keys, line/side/severity coercion)
+- fix(review): tolerate broken parse-diff ESM default under tsx without unbundling it from dist
 - fix(review): tolerate trailing prose in model JSON replies
 - feat(review): float major tag v0 for always-latest Action pins
 

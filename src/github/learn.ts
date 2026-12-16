@@ -8,6 +8,7 @@ import {
 import { extractReviewData } from "../core/memory.js";
 import type { createJsonAdapter } from "../adapters.js";
 import { formatActionError } from "../adapters.js";
+import { formatSchemaFailure } from "../core/schema-diagnostics.js";
 import { GitHub } from "./client.js";
 
 function findingsText(
@@ -42,7 +43,11 @@ export async function learn(
     mergeToken?: string;
     mergeApi?: string;
   },
-): Promise<{ url: string; files: Map<string, string | null>; merged?: boolean }> {
+): Promise<{
+  url: string;
+  files: Map<string, string | null>;
+  merged?: boolean;
+}> {
   console.log("Learnings: loading review, comments, and base notes…");
   const review = await client.findReviewForHead();
   if (!review) {
@@ -73,7 +78,15 @@ export async function learn(
   }
 
   const parsed = curatorResponse.safeParse(raw);
-  if (!parsed.success) throw Error("Invalid curator response.");
+  if (!parsed.success) {
+    const failure = formatSchemaFailure(
+      "Invalid curator response",
+      raw,
+      parsed.error,
+    );
+    console.error(failure.detail);
+    throw Error(failure.message);
+  }
   if (!parsed.data.changes.length) {
     console.log("Curator proposed no learning changes.");
     return { url: "", files: new Map() };
