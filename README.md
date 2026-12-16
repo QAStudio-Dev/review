@@ -20,6 +20,10 @@ For a fixed pin (audits, Dependabot/Renovate), use the full commit SHA from the 
 
 ## Start with Grok Build
 
+**Fast path for coding agents:** paste the prompt in [docs/setup-prompt.md](docs/setup-prompt.md) into Cursor, Claude Code, Codex, or Grok Build in the repository that should receive reviews. The agent generates `.github/workflows/review.yml` (and optional `.qastudio/review.yml`) from the current example. You still add the Actions secret yourself — never paste API keys into the chat.
+
+Manual setup:
+
 1. Create a [Grok Build API key](https://docs.grok.com/build/agents-window/security/api-keys):
    - Open the [Grok Dashboard → API Keys](https://grok.com/dashboard) page.
    - Prefer a **personal** fine-grained key for a solo setup, or an Enterprise **service account** key for shared CI (Team settings → API Keys → Service Accounts).
@@ -68,7 +72,7 @@ secrets:
   review_api_key: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-`base_url` defaults to the URL above. For another provider, use its API root including the version, not `/chat/completions`. The runner must be able to reach it. No other provider is tried on failure. To connect another CLI, follow [adding an agent](docs/adding-an-agent.md).
+`base_url` defaults to the URL above. For another provider, use its API root including the version, not `/chat/completions`. The runner must be able to reach it. No other provider is tried on failure. The [setup prompt](docs/setup-prompt.md) can generate the caller for any of these adapters. To connect another CLI, follow [adding an agent](docs/adding-an-agent.md).
 
 ## Progress
 
