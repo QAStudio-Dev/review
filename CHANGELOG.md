@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.10 - 2026-12-16
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@28f26d27e5db13af21867c66ed6522c293129cc3
+```
+
+Action steps inside the reusable workflow are pinned to `f2328d71f525ded4852d9db9fc3674573b4135ef`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- fix: use full QA STUDIO wordmark in review comments
+- fix: theme-aware QA mark for light and dark GitHub
+
 ## v0.1.9 - 2026-12-16
 
 ## Upgrade
