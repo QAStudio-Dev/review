@@ -110,7 +110,7 @@ Example learning file:
 ```markdown
 ---
 id: billing-zero-or
-kind: [REDACTED]_positive # pragma: allowlist secret
+kind: false_positive # pragma: allowlist secret
 status: active
 confidence: high
 paths:
