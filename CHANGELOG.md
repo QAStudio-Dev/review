@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.1.2 - 2026-12-16
+
+## Upgrade
+
+Consumer repositories pin **commit SHAs** (not floating branches). Update your caller workflow to:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@df1610cd9ceed190821d64e4e1e36413491aca3c
+```
+
+Action steps inside the reusable workflow are pinned to `102a75fa697e62edc58de520a97921f060fafa65`.
+
+Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub Actions) to hear about the next pin bump.
+
+## Changes since previous release
+
+- Count truncation sentinel toward Coverage unlisted math
+- Make advisory review comments easier to skim
+- Stop yielded progress runs from reclaiming sticky comments
+- Harden sticky progress ownership across cancelled runs
+- Collapse sticky progress comments across interrupted heads
+- Use an animated GIF for sticky progress comments
+- Improve learn failure logging and wire learnings merge token
+
 ## v0.1.1 - 2026-12-15
 
 ## Upgrade
