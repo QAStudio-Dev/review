@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prompt, schema, type Adapter } from "./core/contract.js";
+import { parseModelJson } from "./core/model-json.js";
 
 const runtimes = fileURLToPath(new URL("../runtimes/", import.meta.url));
 const installTimeoutMs = 120000;
@@ -74,7 +75,10 @@ export function describeNetworkFailure(error: unknown, context: string) {
     current = current.cause;
   }
   let message = parts.join(": ");
-  if (/fetch failed/i.test(message) && !/connectivity|DNS|ECONN|ENOTFOUND/i.test(message))
+  if (
+    /fetch failed/i.test(message) &&
+    !/connectivity|DNS|ECONN|ENOTFOUND/i.test(message)
+  )
     message += " — check provider/GitHub reachability, DNS, and credentials";
   return message;
 }
@@ -191,7 +195,21 @@ function agent(
     if (child.error || child.status !== 0)
       throw new AdapterError(describeAgentFailure(name, child, budgetMs));
     const result = JSON.parse(child.stdout);
-    if (name === "grok") return result;
+    if (name === "grok") {
+      try {
+        const review =
+          typeof result.review === "string"
+            ? parseModelJson(result.review)
+            : result.review;
+        return { review, tokens: result.tokens };
+      } catch (error) {
+        throw new AdapterError(
+          `${name} failed (model JSON: ${sanitizeFailureDetail(
+            error instanceof Error ? error.message : String(error),
+          )}).`,
+        );
+      }
+    }
     if (result.is_error) throw Error("Claude Code did not complete.");
     return {
       review: result.structured_output,
@@ -246,10 +264,18 @@ async function completion(
   const choice = result.choices[0];
   if (choice.finish_reason && choice.finish_reason !== "stop")
     throw Error("Incomplete review.");
-  return {
-    review: JSON.parse(choice.message.content),
-    tokens: result.usage?.total_tokens,
-  };
+  try {
+    return {
+      review: parseModelJson(choice.message.content),
+      tokens: result.usage?.total_tokens,
+    };
+  } catch (error) {
+    throw new AdapterError(
+      `openai-compatible failed (model JSON: ${sanitizeFailureDetail(
+        error instanceof Error ? error.message : String(error),
+      )}).`,
+    );
+  }
 }
 
 function resolveAdapter(

@@ -39,9 +39,11 @@ try {
   if (result.status !== "finished" || !result.result) {
     fail(result.error ?? `agent status ${result.status ?? "unknown"}`);
   } else
+    // Pass the model text through; the parent parses with parseModelJson so
+    // trailing prose / markdown fences do not fail the whole review job.
     process.stdout.write(
       JSON.stringify({
-        review: JSON.parse(result.result),
+        review: String(result.result),
         tokens: result.usage?.totalTokens,
       }),
     );

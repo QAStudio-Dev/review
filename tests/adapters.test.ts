@@ -93,7 +93,36 @@ test("timeout parsing and sanitized agent failure reasons", () => {
     describeNetworkFailure(nested, "GitHub GET /pulls network error"),
     /ENOTFOUND/,
   );
-  assert.match(formatActionError(nested), /connectivity|ENOTFOUND|fetch failed/);
+  assert.match(
+    formatActionError(nested),
+    /connectivity|ENOTFOUND|fetch failed/,
+  );
+});
+
+test("openai-compatible tolerates trailing prose after model JSON", async (t) => {
+  const reply = { summary: "Mock review", findings: [], resolved: [] };
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      choices: [
+        {
+          message: {
+            content: `${JSON.stringify(reply)}\nExtra model chatter.`,
+          },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { total_tokens: 9 },
+    }),
+  );
+  assert.deepEqual(
+    await createAdapter(
+      "openai-compatible",
+      "model",
+      "https://model.test/v1/",
+      "test",
+    )(request),
+    reply,
+  );
 });
 
 test("missing keys, unavailable models and broken JSON never produce clean reports", async (t) => {
