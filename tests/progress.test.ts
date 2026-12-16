@@ -8,8 +8,8 @@ import {
   progressMarkerPrefix,
 } from "../src/github/progress.js";
 import {
-  QA_STUDIO_MARK_ON_DARK_URL,
-  QA_STUDIO_MARK_URL,
+  QA_STUDIO_WORDMARK_ON_DARK_URL,
+  QA_STUDIO_WORDMARK_URL,
   QA_STUDIO_SITE_URL,
   loadingIndicator,
 } from "../src/github/presentation.js";
@@ -38,10 +38,10 @@ test("formats sticky progress bodies with marker and phases", () => {
   assert.match(loading, /Code review · Gathering the diff/);
   assert.match(loading, /progress-wave\.gif/);
   assert.match(loading, /\[!NOTE\]/);
-  assert.match(loading, new RegExp(QA_STUDIO_MARK_URL.replace(/\./g, "\\.")));
+  assert.match(loading, new RegExp(QA_STUDIO_WORDMARK_URL.replace(/\./g, "\\.")));
   assert.match(
     loading,
-    new RegExp(QA_STUDIO_MARK_ON_DARK_URL.replace(/\./g, "\\.")),
+    new RegExp(QA_STUDIO_WORDMARK_ON_DARK_URL.replace(/\./g, "\\.")),
   );
   assert.match(loading, /prefers-color-scheme: dark/);
   assert.match(loading, new RegExp(QA_STUDIO_SITE_URL.replace(/\./g, "\\.")));
