@@ -108,6 +108,24 @@ test("review body is scannable with verdict, what changed, and coverage", () => 
     }),
     /no text patch/,
   );
+  // Truncation sentinel count covers all omitted compare files — no "+more" footnote.
+  const truncated = coverageSection({
+    files: 20,
+    skippedFiles: 5,
+    skippedHunks: 0,
+    requests: 1,
+    skipped: [
+      { path: "dist/a.mjs", reason: "ignored" },
+      {
+        path: "(4 more files not returned by GitHub compare)",
+        reason: "truncated",
+        count: 4,
+      },
+    ],
+  });
+  assert.match(truncated, /4 more files not returned/);
+  assert.doesNotMatch(truncated, /\+more not listed/);
+
   assert.equal(
     reviewStatus({ requests: 0, skippedFiles: 0, skippedHunks: 0 }),
     "Nothing to review",

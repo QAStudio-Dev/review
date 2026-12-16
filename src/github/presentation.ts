@@ -93,11 +93,10 @@ export function coverageSection(coverage: {
     for (const s of listed) {
       lines.push(`  - ${codeSpan(s.path)} — ${skipReasonLabel[s.reason]}`);
     }
-    const unlisted = coverage.skippedFiles - listed.length;
+    const accounted = listed.reduce((n, s) => n + (s.count ?? 1), 0);
+    const unlisted = coverage.skippedFiles - accounted;
     if (unlisted > 0) {
-      lines.push(
-        `  - _+${unlisted} more not listed (truncated compare page or list cap)_`,
-      );
+      lines.push(`  - _+${unlisted} more not listed (list cap)_`);
     }
   }
   if (coverage.skippedHunks) {

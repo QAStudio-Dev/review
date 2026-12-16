@@ -55,6 +55,8 @@ export type SkipReason =
 export interface SkippedFile {
   path: string;
   reason: SkipReason;
+  /** How many skipped files this entry represents (default 1). */
+  count?: number;
 }
 
 const MAX_SKIPPED_LIST = 12;

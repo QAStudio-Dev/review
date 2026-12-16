@@ -323,6 +323,7 @@ export class GitHub {
           plan.coverage.skipped.push({
             path: `(${truncated} more file${truncated === 1 ? "" : "s"} not returned by GitHub compare)`,
             reason: "truncated",
+            count: truncated,
           });
         }
       }
