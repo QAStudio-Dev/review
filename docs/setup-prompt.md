@@ -1,8 +1,13 @@
 # Agent setup prompt
 
-Paste the prompt below into Cursor, Claude Code, Codex, Grok Build, or another coding agent that can edit the **consumer** repository (the one that should get PR reviews). The agent generates the caller workflow from the current QA Studio Review example — you do not need to copy YAML by hand.
+Use this when an AI coding agent should add QA Studio Review to a **consumer** repository (the one that gets PR reviews).
 
-Do **not** paste provider API keys into the chat. Add secrets in GitHub after the agent opens its PR.
+1. Open that repo in Cursor, Claude Code, Codex, Grok Build, or similar.
+2. Paste the **Prompt** block below.
+3. Review the PR it opens.
+4. Finish the [human checklist](#what-you-still-do) yourself.
+
+Do **not** paste provider API keys into the chat.
 
 ## Prompt
 
@@ -57,13 +62,13 @@ Do not pin @main. Only use a full 40-character commit SHA if the user explicitly
 - Summarize which adapter/model/secret you chose and any `.qastudio/review.yml` guidance you added.
 ```
 
-## What the human still does
+## What you still do
 
-The agent can write the workflow file; it cannot safely create provider keys for you.
+The agent writes the workflow; only you should create provider keys.
 
-1. Create the provider API key and store it under **Settings → Secrets and variables → Actions** with the secret name the agent chose (`GROK_BUILD_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`).
+1. Create the API key and store it under **Settings → Secrets and variables → Actions** (`GROK_BUILD_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`).
 2. Merge the workflow PR to the default branch.
-3. If learnings follow-up PRs are enabled, turn on **Allow GitHub Actions to create and approve pull requests**.
+3. If learnings follow-up PRs are enabled: **Allow GitHub Actions to create and approve pull requests**.
 4. Open a non-draft same-repository PR and check **Actions → PR review**.
 
-For adapters other than the three built-ins, see [adding an agent](adding-an-agent.md). For trust boundaries, see [SECURITY.md](../SECURITY.md).
+Other adapters: [adding an agent](adding-an-agent.md). Trust boundaries: [SECURITY.md](../SECURITY.md). Full setup: [README](../README.md#setup).
