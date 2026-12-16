@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.1.5 - 2026-12-16
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@6bfe063c41e91ae7664763af2543ca62fed97860
+```
+
+Action steps inside the reusable workflow are pinned to `0723e81b5a2de7b977276911125b528c631ee43c`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- Keep findings: null as a hard schema failure.
+- chore: retrigger PR review after flaky grok schema failure
+- Log sanitized schema failures and recover common model drift.
+- fix(docs): restore valid learning kind in README example
+- docs: make README setup path easy to follow
+- chore: retrigger PR review after flaky grok schema failure
+- docs: add agent prompt to generate PR review workflow
+
 ## v0.1.4 - 2026-12-16
 
 ## Upgrade
