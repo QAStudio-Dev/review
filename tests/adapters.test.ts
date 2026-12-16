@@ -97,6 +97,18 @@ test("timeout parsing and sanitized agent failure reasons", () => {
     formatActionError(nested),
     /connectivity|ENOTFOUND|fetch failed/,
   );
+  const socket = Object.assign(new Error("fetch failed"), {
+    cause: Object.assign(new Error("other side closed"), {
+      code: "UND_ERR_SOCKET",
+    }),
+  });
+  const socketMessage = describeNetworkFailure(
+    socket,
+    "GitHub GET /git/ref/heads/main network error",
+  );
+  assert.match(socketMessage, /UND_ERR_SOCKET|other side closed/);
+  assert.doesNotMatch(socketMessage, /credentials/i);
+  assert.match(socketMessage, /reachability|DNS/i);
 });
 
 test("openai-compatible tolerates trailing prose after model JSON", async (t) => {

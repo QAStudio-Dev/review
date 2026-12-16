@@ -130,6 +130,44 @@ const marker = (sha: string) => `<!-- qa-studio-review:${sha} -->`;
 export const reviewDataMarker = (payload: string) =>
   `<!-- qa-studio-review-data:${payload} -->`;
 
+const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
+
+/** Transport failures worth retrying after an idle keep-alive drop. */
+export function isTransientGitHubTransportError(error: unknown) {
+  let current: unknown = error;
+  for (let depth = 0; current != null && depth < 4; depth++) {
+    const text = [
+      current instanceof Error ? current.message : String(current),
+      current instanceof Error
+        ? (current as NodeJS.ErrnoException).code
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    if (
+      /UND_ERR_SOCKET|ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|ENETUNREACH|EAI_AGAIN|other side closed|socket hang up|socket/i.test(
+        text,
+      )
+    )
+      return true;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false; // pragma: allowlist secret
+}
+
+export function isTransientGitHubStatus(status: number) {
+  return TRANSIENT_STATUS.has(status);
+}
+
+function retryDelayMs(attempt: number) {
+  const base = 200 * 4 ** (attempt - 1);
+  return base + Math.floor(Math.random() * 100);
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export class GitHub {
   readonly path: string;
   readonly marker: string;
@@ -162,37 +200,65 @@ export class GitHub {
     const url = path.startsWith("http")
       ? path
       : `${this.api}/repos/${this.target.repository}${path}`;
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method,
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        body:
-          options.data === undefined || options.data === null
-            ? undefined
-            : JSON.stringify(options.data),
-        redirect: "error",
-        signal: AbortSignal.timeout(30000),
-      });
-    } catch (error) {
-      throw Error(
-        describeNetworkFailure(error, `GitHub ${method} ${path} network error`),
-      );
+    const maxAttempts = 3;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method,
+          headers: {
+            Authorization: `Bearer ${this.token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+          },
+          body:
+            options.data === undefined || options.data === null
+              ? undefined
+              : JSON.stringify(options.data),
+          redirect: "error",
+          signal: AbortSignal.timeout(30000),
+        });
+      } catch (error) {
+        lastError = error;
+        if (
+          attempt < maxAttempts &&
+          isTransientGitHubTransportError(error)
+        ) {
+          await sleep(retryDelayMs(attempt));
+          continue;
+        }
+        throw Error(
+          describeNetworkFailure(
+            error,
+            `GitHub ${method} ${path} network error`,
+          ),
+        );
+      }
+      if (options.optional && res.status === 404) return null as T;
+      if (
+        attempt < maxAttempts &&
+        isTransientGitHubStatus(res.status)
+      ) {
+        await sleep(retryDelayMs(attempt));
+        continue;
+      }
+      if (!res.ok)
+        throw Error(
+          `GitHub returned HTTP ${res.status}. Check permissions, revision and rate limits.`,
+        );
+      if (res.status === 204 || options.raw) return undefined as T;
+      const text = await res.text();
+      if (!text) return undefined as T;
+      return JSON.parse(text) as T;
     }
-    if (options.optional && res.status === 404) return null as T;
-    if (!res.ok)
-      throw Error(
-        `GitHub returned HTTP ${res.status}. Check permissions, revision and rate limits.`,
-      );
-    if (res.status === 204 || options.raw) return undefined as T;
-    const text = await res.text();
-    if (!text) return undefined as T;
-    return JSON.parse(text) as T;
+    throw Error(
+      describeNetworkFailure(
+        lastError ?? Error("exhausted retries"),
+        `GitHub ${method} ${path} network error`,
+      ),
+    );
   }
 
   async fresh(base?: string) {

@@ -7,7 +7,13 @@ import { promisify } from "node:util";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
-import { GitHub, learnTarget, target } from "../src/github/client.js";
+import {
+  GitHub,
+  isTransientGitHubStatus,
+  isTransientGitHubTransportError,
+  learnTarget,
+  target,
+} from "../src/github/client.js";
 import { progressMarker } from "../src/github/progress.js";
 import { serializeLearning } from "../src/core/learnings.js";
 
@@ -862,4 +868,86 @@ test("progress ownership GET failure does not create a second sticky comment", a
   });
   assert.equal(posts, 0);
   assert.equal(issueComments.length, 1);
+});
+
+test("classifies transient GitHub transport errors and HTTP statuses", () => {
+  assert.equal(
+    isTransientGitHubTransportError(
+      Object.assign(new Error("fetch failed"), {
+        cause: Object.assign(new Error("other side closed"), {
+          code: "UND_ERR_SOCKET",
+        }),
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    isTransientGitHubTransportError(new Error("GitHub returned HTTP 403")),
+    false, // pragma: allowlist secret
+  );
+  assert.equal(isTransientGitHubStatus(503), true);
+  assert.equal(isTransientGitHubStatus(403), false); // pragma: allowlist secret
+});
+
+test("GitHub.request retries socket close then succeeds on defaultBranchSha", async (t) => {
+  let refHits = 0;
+  const server = createServer((req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/git/ref/heads/main") {
+      refHits++;
+      if (refHits === 1) {
+        req.socket.destroy();
+        return;
+      }
+      res.end(JSON.stringify({ object: { sha: base } }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "write",
+    `http://127.0.0.1:${address.port}`,
+  );
+  assert.equal(await client.defaultBranchSha("main"), base);
+  assert.equal(refHits, 2);
+});
+
+test("GitHub.request does not retry HTTP 403", async (t) => {
+  let hits = 0;
+  const server = createServer((_req, res) => {
+    hits++;
+    res.writeHead(403, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ message: "Forbidden" }));
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "write",
+    `http://127.0.0.1:${address.port}`,
+  );
+  await assert.rejects(
+    () => client.defaultBranchSha("main"),
+    /HTTP 403/,
+  );
+  assert.equal(hits, 1);
 });

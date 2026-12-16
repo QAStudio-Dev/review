@@ -75,11 +75,20 @@ export function describeNetworkFailure(error: unknown, context: string) {
     current = current.cause;
   }
   let message = parts.join(": ");
-  if (
-    /fetch failed/i.test(message) &&
-    !/connectivity|DNS|ECONN|ENOTFOUND/i.test(message)
-  )
-    message += " — check provider/GitHub reachability, DNS, and credentials";
+  if (/fetch failed/i.test(message)) {
+    // Socket resets / peer closes are reachability, not missing credentials.
+    if (
+      /connectivity|DNS|ECONN|ENOTFOUND|EPIPE|ETIMEDOUT|UND_ERR_SOCKET|other side closed|socket hang up|socket/i.test(
+        message,
+      )
+    ) {
+      if (!/reachability|DNS|connectivity/i.test(message))
+        message += " — check provider/GitHub reachability and DNS";
+    } else {
+      message +=
+        " — check provider/GitHub reachability, DNS, and credentials";
+    }
+  }
   return message;
 }
 
