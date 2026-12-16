@@ -196,13 +196,13 @@ export function formatReviewBody(options: {
 }
 
 /**
- * Animated spinner for sticky progress comments.
+ * Animated wave-bars GIF for sticky progress comments.
  * GitHub issue/PR markdown cannot CSS-animate, so we embed a looping GIF.
  * Heartbeat still rewrites elapsed text; the GIF animates continuously.
  */
-export const PROGRESS_SPINNER_URL =
-  "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/progress-spinner.gif";
+export const PROGRESS_INDICATOR_URL =
+  "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/progress-wave.gif";
 
 export function loadingIndicator(_elapsedMs = 0) {
-  return `<img src="${PROGRESS_SPINNER_URL}" alt="Working" width="180" height="14" />`;
+  return `<img src="${PROGRESS_INDICATOR_URL}" alt="Working" width="180" height="28" />`;
 }
