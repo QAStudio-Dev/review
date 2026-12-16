@@ -272,10 +272,13 @@ export class GitHub {
         );
       }
       if (options.optional && res.status === 404) return null as T;
+      // 429 means GitHub refused the call — safe to replay for any method.
+      // 502/503/504 are ambiguous after a write may have landed — GET/HEAD only.
       if (
         attempt < maxAttempts &&
-        isIdempotentGitHubMethod(method) &&
-        isTransientGitHubStatus(res.status)
+        (res.status === 429 ||
+          (isIdempotentGitHubMethod(method) &&
+            isTransientGitHubStatus(res.status)))
       ) {
         await sleep(statusRetryDelayMs(res, attempt));
         continue;
