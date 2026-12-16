@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.6 - 2026-12-16
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@1aa7532b56fdf7dfa6321abbe9a5acdec95a9ef8
+```
+
+Action steps inside the reusable workflow are pinned to `3ca2355b99cbf1906a72ae1aba58f78ca4900fd9`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- Fix ignore-only PRs still marked incomplete
+- Improve PR review comment clarity and coverage status
+
 ## v0.1.5 - 2026-12-16
 
 ## Upgrade
