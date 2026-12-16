@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.1.3 - 2026-12-16
+
+## Upgrade
+
+Consumer repositories pin **commit SHAs** (not floating branches). Update your caller workflow to:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@15c47f5da63f5d476e0a65bd121ae048ec999673
+```
+
+Action steps inside the reusable workflow are pinned to `0a79163cab4a7c4239eee80ae1e0e11bed6467e2`.
+
+Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub Actions) to hear about the next pin bump.
+
+## Changes since previous release
+
+- Replace sticky progress spinner with wave-bars GIF
+
 ## v0.1.2 - 2026-12-16
 
 ## Upgrade
