@@ -136,6 +136,8 @@ export class GitHub {
   private progressId: number | undefined;
   /** True after this process successfully wrote a progress body for target.head. */
   private progressOwned = 0;
+  /** Once another head takes over, stop adopting/patching sticky progress. */
+  private progressYielded = 0;
   constructor(
     readonly target: Target,
     private token: string,
@@ -436,6 +438,7 @@ export class GitHub {
 
   async upsertProgress(state: ProgressState) {
     try {
+      if (this.progressYielded) return;
       const body = formatProgressBody(state);
       if (!this.progressId) {
         const existing = await this.findProgressComments();
@@ -462,11 +465,14 @@ export class GitHub {
           if (this.progressOwnedByOtherHead(current.body, state.head)) {
             this.progressId = undefined;
             this.progressOwned = 0;
+            this.progressYielded = 1;
             return;
           }
         } catch {
+          // Do not fall through to create — the original comment may still exist.
           this.progressId = undefined;
           this.progressOwned = 0;
+          return;
         }
       }
       if (this.progressId) {
@@ -490,18 +496,28 @@ export class GitHub {
 
   async clearProgress() {
     const ids = new Set<number>();
-    if (this.progressId) ids.add(this.progressId);
+    let listed = 0;
     try {
       for (const c of await this.findProgressComments()) {
-        // Only remove comments for this head (or unknown sticky bodies we own).
-        if (
-          c.body.includes(progressMarker(this.target.head)) ||
-          c.id === this.progressId
-        )
-          ids.add(c.id);
+        // Only remove comments owned by this head.
+        if (c.body.includes(progressMarker(this.target.head))) ids.add(c.id);
       }
+      listed = 1;
     } catch {
-      /* still delete the known id below */
+      /* verify known id below */
+    }
+    if (this.progressId && !ids.has(this.progressId)) {
+      try {
+        const current = await this.request<IssueComment>(
+          `/issues/comments/${this.progressId}`,
+        );
+        if (!this.progressOwnedByOtherHead(current.body, this.target.head)) {
+          ids.add(this.progressId);
+        }
+      } catch {
+        // Only delete blindly when listing also failed (comment may be ours).
+        if (!listed) ids.add(this.progressId);
+      }
     }
     for (const id of ids) {
       try {
@@ -512,6 +528,7 @@ export class GitHub {
     }
     this.progressId = undefined;
     this.progressOwned = 0;
+    this.progressYielded = 0;
   }
 
   async findReviewForHead() {
