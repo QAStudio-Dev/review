@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.1.9 - 2026-12-16
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@d7b6c6111c34c2c2d5bb3e2b42dc2114a626808b
+```
+
+Action steps inside the reusable workflow are pinned to `ac1a669a2a3ebd79d3ae66993a6245785afaf1ce`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- fix: harden against JSON Schema echo and document learnings ignore
+
 ## v0.1.8 - 2026-12-16
 
 ## Upgrade
