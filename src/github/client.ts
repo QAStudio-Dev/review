@@ -132,27 +132,43 @@ export const reviewDataMarker = (payload: string) =>
 
 const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
 
-/** Transport failures worth retrying after an idle keep-alive drop. */
-export function isTransientGitHubTransportError(error: unknown) {
+function errorChainText(error: unknown) {
+  const parts: string[] = [];
   let current: unknown = error;
   for (let depth = 0; current != null && depth < 4; depth++) {
-    const text = [
-      current instanceof Error ? current.message : String(current),
-      current instanceof Error
-        ? (current as NodeJS.ErrnoException).code
-        : undefined,
-    ]
-      .filter(Boolean)
-      .join(" ");
-    if (
-      /UND_ERR_SOCKET|ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|ENETUNREACH|EAI_AGAIN|other side closed|socket hang up|socket/i.test(
-        text,
-      )
-    )
-      return true;
-    current = current instanceof Error ? current.cause : undefined;
+    if (current instanceof Error) {
+      parts.push(current.message);
+      const code = (current as NodeJS.ErrnoException).code;
+      if (code) parts.push(code);
+      current = current.cause;
+      continue;
+    }
+    parts.push(String(current));
+    break;
   }
-  return false; // pragma: allowlist secret
+  return parts.join(" ");
+}
+
+/** Safe to replay after an ambiguous response (no side effects). */
+export function isIdempotentGitHubMethod(method: string) {
+  return method === "GET" || method === "HEAD";
+}
+
+/**
+ * Failures that likely never reached GitHub — safe to retry for any method.
+ * Socket resets after send are ambiguous and are not included.
+ */
+export function isPreConnectGitHubTransportError(error: unknown) {
+  return /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH/i.test(
+    errorChainText(error),
+  );
+}
+
+/** Transport failures worth retrying on idempotent requests (idle keep-alive drops). */
+export function isTransientGitHubTransportError(error: unknown) {
+  return /UND_ERR_SOCKET|ECONNRESET|EPIPE|ETIMEDOUT|other side closed|socket hang up|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH/i.test(
+    errorChainText(error),
+  );
 }
 
 export function isTransientGitHubStatus(status: number) {
@@ -164,8 +180,30 @@ function retryDelayMs(attempt: number) {
   return base + Math.floor(Math.random() * 100);
 }
 
+/** Honor Retry-After when present; cap so Actions jobs do not hang. */
+function statusRetryDelayMs(res: Response, attempt: number) {
+  if (res.status === 429) {
+    const header = res.headers.get("retry-after");
+    if (header) {
+      const seconds = Number(header);
+      if (Number.isFinite(seconds) && seconds >= 0)
+        return Math.min(seconds * 1000, 60_000);
+      const when = Date.parse(header);
+      if (!Number.isNaN(when))
+        return Math.min(Math.max(when - Date.now(), 0), 60_000);
+    }
+  }
+  return retryDelayMs(attempt);
+}
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function shouldRetryTransport(method: string, error: unknown) {
+  if (isIdempotentGitHubMethod(method))
+    return isTransientGitHubTransportError(error);
+  return isPreConnectGitHubTransportError(error);
 }
 
 export class GitHub {
@@ -222,10 +260,7 @@ export class GitHub {
         });
       } catch (error) {
         lastError = error;
-        if (
-          attempt < maxAttempts &&
-          isTransientGitHubTransportError(error)
-        ) {
+        if (attempt < maxAttempts && shouldRetryTransport(method, error)) {
           await sleep(retryDelayMs(attempt));
           continue;
         }
@@ -239,9 +274,10 @@ export class GitHub {
       if (options.optional && res.status === 404) return null as T;
       if (
         attempt < maxAttempts &&
+        isIdempotentGitHubMethod(method) &&
         isTransientGitHubStatus(res.status)
       ) {
-        await sleep(retryDelayMs(attempt));
+        await sleep(statusRetryDelayMs(res, attempt));
         continue;
       }
       if (!res.ok)

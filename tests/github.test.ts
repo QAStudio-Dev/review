@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import {
   GitHub,
+  isIdempotentGitHubMethod,
+  isPreConnectGitHubTransportError,
   isTransientGitHubStatus,
   isTransientGitHubTransportError,
   learnTarget,
@@ -871,12 +873,17 @@ test("progress ownership GET failure does not create a second sticky comment", a
 });
 
 test("classifies transient GitHub transport errors and HTTP statuses", () => {
+  const socket = Object.assign(new Error("fetch failed"), {
+    cause: Object.assign(new Error("other side closed"), {
+      code: "UND_ERR_SOCKET",
+    }),
+  });
+  assert.equal(isTransientGitHubTransportError(socket), true);
+  assert.equal(isPreConnectGitHubTransportError(socket), false); // pragma: allowlist secret
   assert.equal(
-    isTransientGitHubTransportError(
-      Object.assign(new Error("fetch failed"), {
-        cause: Object.assign(new Error("other side closed"), {
-          code: "UND_ERR_SOCKET",
-        }),
+    isPreConnectGitHubTransportError(
+      Object.assign(new Error("connect ECONNREFUSED"), {
+        code: "ECONNREFUSED",
       }),
     ),
     true,
@@ -887,6 +894,8 @@ test("classifies transient GitHub transport errors and HTTP statuses", () => {
   );
   assert.equal(isTransientGitHubStatus(503), true);
   assert.equal(isTransientGitHubStatus(403), false); // pragma: allowlist secret
+  assert.equal(isIdempotentGitHubMethod("GET"), true);
+  assert.equal(isIdempotentGitHubMethod("POST"), false); // pragma: allowlist secret
 });
 
 test("GitHub.request retries socket close then succeeds on defaultBranchSha", async (t) => {
@@ -950,4 +959,57 @@ test("GitHub.request does not retry HTTP 403", async (t) => {
     /HTTP 403/,
   );
   assert.equal(hits, 1);
+});
+
+test("GitHub.request does not retry POST after socket close", async (t) => {
+  let blobHits = 0;
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    for await (const _ of req) {
+      /* drain */
+    }
+    if (url === "/git/ref/heads/main") {
+      res.end(JSON.stringify({ object: { sha: base } }));
+      return;
+    }
+    if (url === `/git/commits/${base}`) {
+      res.end(JSON.stringify({ sha: base, tree: { sha: "d".repeat(40) } }));
+      return;
+    }
+    if (url.startsWith("/git/ref/heads/qa-studio")) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (url === "/git/blobs" && req.method === "POST") {
+      blobHits++;
+      req.socket.destroy();
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "write",
+    `http://127.0.0.1:${address.port}`,
+  );
+  await assert.rejects(
+    () =>
+      client.applyLearningsCommit({
+        defaultBranch: "main",
+        message: "test",
+        files: new Map([[".qastudio/learnings/note.md", "body"]]),
+      }),
+    /network error/,
+  );
+  assert.equal(blobHits, 1);
 });
