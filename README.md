@@ -70,7 +70,7 @@ secrets:
 
 ## Progress
 
-While a review runs, the action posts one sticky PR comment and updates it as work advances: preparing the plan, each model **batch i of N** (with elapsed-time heartbeats during a long call), validating, then publishing. The comment shows an animated spinner GIF plus phase text and elapsed time — not a percent estimate (model calls have no reliable completion signal). The comment is deleted when the advisory review is posted. Progress updates use the GitHub token in the action process only; they never include model output or the provider key.
+While a review runs, the action posts one sticky PR comment and updates it as work advances: preparing the plan, each model **batch i of N** (with elapsed-time heartbeats during a long call), validating, then publishing. The comment shows an animated spinner GIF plus phase text and elapsed time — not a percent estimate (model calls have no reliable completion signal). A newer push reuses that same sticky comment (interrupted runs must not leave orphans). The comment is deleted when the advisory review is posted. Progress updates use the GitHub token in the action process only; they never include model output or the provider key.
 
 ## Repo learnings (opt-in)
 

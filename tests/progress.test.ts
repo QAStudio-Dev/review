@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   ProgressHeartbeat,
   formatProgressBody,
+  isProgressCommentBody,
   progressMarker,
+  progressMarkerPrefix,
 } from "../src/github/progress.js";
 import { loadingIndicator } from "../src/github/presentation.js";
 
@@ -14,6 +16,16 @@ test("loading indicator embeds an animated gif", () => {
   assert.match(a, /progress-spinner\.gif/);
   assert.match(a, /<img /);
   assert.doesNotMatch(a, /%/);
+});
+
+test("progress marker prefix matches across head SHAs", () => {
+  const a = progressMarker("a".repeat(40));
+  const b = progressMarker("b".repeat(40));
+  assert.notEqual(a, b);
+  assert.ok(a.startsWith(progressMarkerPrefix));
+  assert.ok(isProgressCommentBody(a));
+  assert.ok(isProgressCommentBody(b));
+  assert.equal(isProgressCommentBody("unrelated"), false); // pragma: allowlist secret
 });
 
 test("formats sticky progress bodies with marker and phases", () => {

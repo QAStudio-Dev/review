@@ -17,8 +17,15 @@ export interface ProgressState {
   skippedHunks?: number;
 }
 
+/** Shared prefix so find/clear can collapse orphans across head SHAs. */
+export const progressMarkerPrefix = "<!-- qa-studio-progress:";
+
 export const progressMarker = (sha: string) =>
-  `<!-- qa-studio-progress:${sha} -->`;
+  `${progressMarkerPrefix}${sha} -->`;
+
+export function isProgressCommentBody(body: string) {
+  return body.includes(progressMarkerPrefix);
+}
 
 function formatElapsed(ms: number) {
   const sec = Math.max(0, Math.floor(ms / 1000));

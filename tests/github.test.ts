@@ -7,7 +7,8 @@ import { promisify } from "node:util";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
-import { learnTarget, target } from "../src/github/client.js";
+import { GitHub, learnTarget, target } from "../src/github/client.js";
+import { progressMarker } from "../src/github/progress.js";
 import { serializeLearning } from "../src/core/learnings.js";
 
 const head = "a".repeat(40),
@@ -631,4 +632,72 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
   );
   assert.equal(createdPulls, 2);
   assert.equal(mergedPulls, 1);
+});
+
+test("progress upsert reuses one sticky comment across head SHAs", async (t) => {
+  const oldHead = "c".repeat(40);
+  const newHead = "d".repeat(40);
+  const issueComments: { id: number; user: { login: string }; body: string }[] =
+    [
+      {
+        id: 1,
+        user: { login: "github-actions[bot]" },
+        body: `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(oldHead)}`,
+      },
+      {
+        id: 2,
+        user: { login: "github-actions[bot]" },
+        body: `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(newHead)}`,
+      },
+    ];
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const send = (value: unknown) => res.end(JSON.stringify(value));
+    if (url.startsWith("/issues/3/comments?")) return send(issueComments);
+    if (url.startsWith("/issues/comments/") && req.method === "PATCH") {
+      const id = Number(url.split("/").pop());
+      const hit = issueComments.find((c) => c.id === id)!;
+      hit.body = JSON.parse(body).body;
+      return send(hit);
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "DELETE") {
+      const id = Number(url.split("/").pop());
+      const idx = issueComments.findIndex((c) => c.id === id);
+      if (idx >= 0) issueComments.splice(idx, 1);
+      res.writeHead(204).end();
+      return;
+    }
+    if (url === "/issues/3/comments" && req.method === "POST") {
+      assert.fail("should reuse existing progress comment");
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head: newHead,
+      manual: false, // pragma: allowlist secret
+    },
+    "write",
+    `http://127.0.0.1:${address.port}`,
+  );
+  await client.upsertProgress({
+    head: newHead,
+    phase: "batch",
+    index: 1,
+    total: 1,
+  });
+  assert.equal(issueComments.length, 1);
+  assert.equal(issueComments[0].id, 1);
+  assert.match(issueComments[0].body, new RegExp(progressMarker(newHead)));
+  await client.clearProgress();
+  assert.equal(issueComments.length, 0);
 });

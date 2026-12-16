@@ -10,7 +10,7 @@ import { fromDiff, prepare, type Plan } from "../core/review.js";
 import { describeNetworkFailure } from "../adapters.js";
 import {
   formatProgressBody,
-  progressMarker,
+  isProgressCommentBody,
   type ProgressState,
 } from "./progress.js";
 
@@ -396,28 +396,50 @@ export class GitHub {
     });
   }
 
-  private async findProgressComment() {
-    const needle = progressMarker(this.target.head);
+  /**
+   * All sticky progress comments on this PR (any head SHA). Cancelled runs leave
+   * orphans keyed by the previous head; find by shared prefix so we can reuse or
+   * delete them instead of posting duplicates.
+   */
+  private async findProgressComments() {
+    const hits: IssueComment[] = [];
     for (let page = 1; page <= 5; page++) {
       const comments = await this.request<IssueComment[]>(
         `/issues/${this.target.number}/comments?per_page=100&page=${page}`,
       );
-      const hit = comments.find(
-        (c) =>
-          c.user?.login === "github-actions[bot]" && c.body.includes(needle),
-      );
-      if (hit) return hit;
-      if (comments.length < 100) return null;
+      for (const c of comments) {
+        if (
+          c.user?.login === "github-actions[bot]" &&
+          isProgressCommentBody(c.body)
+        )
+          hits.push(c);
+      }
+      if (comments.length < 100) break;
     }
-    return null;
+    return hits;
+  }
+
+  private async deleteProgressComment(id: number) {
+    await this.request(`/issues/comments/${id}`, {
+      method: "DELETE",
+      raw: true,
+    });
   }
 
   async upsertProgress(state: ProgressState) {
     try {
       const body = formatProgressBody(state);
       if (!this.progressId) {
-        const existing = await this.findProgressComment();
-        this.progressId = existing?.id;
+        const existing = await this.findProgressComments();
+        // Keep the oldest sticky comment; delete newer orphans from interrupted runs.
+        this.progressId = existing[0]?.id;
+        for (const extra of existing.slice(1)) {
+          try {
+            await this.deleteProgressComment(extra.id);
+          } catch {
+            /* best-effort orphan cleanup */
+          }
+        }
       }
       if (this.progressId) {
         await this.request(`/issues/comments/${this.progressId}`, {
@@ -438,15 +460,16 @@ export class GitHub {
 
   async clearProgress() {
     try {
-      if (!this.progressId) {
-        const existing = await this.findProgressComment();
-        this.progressId = existing?.id;
+      const existing = await this.findProgressComments();
+      const ids = new Set(existing.map((c) => c.id));
+      if (this.progressId) ids.add(this.progressId);
+      for (const id of ids) {
+        try {
+          await this.deleteProgressComment(id);
+        } catch {
+          /* best-effort */
+        }
       }
-      if (!this.progressId) return;
-      await this.request(`/issues/comments/${this.progressId}`, {
-        method: "DELETE",
-        raw: true,
-      });
       this.progressId = undefined;
     } catch {
       /* ignore */
