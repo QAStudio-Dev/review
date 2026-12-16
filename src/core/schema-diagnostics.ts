@@ -160,46 +160,43 @@ export function normalizeReviewResponse(raw: unknown): {
     if (!REVIEW_KEYS.has(key)) repairs.strippedKeys.push(key);
   }
 
-  if ("findings" in next) {
-    if (next.findings == null) {
-      next.findings = [];
-      repairs.coercedFields.push("findings:null→[]");
-    } else if (Array.isArray(next.findings)) {
-      next.findings = next.findings.map((item, index) => {
-        const finding = asRecord(item);
-        if (!finding) return item;
-        const cleaned: Record<string, unknown> = {};
-        for (const key of FINDING_KEYS) {
-          if (key in finding) cleaned[key] = finding[key];
-        }
-        const extras = Object.keys(finding).filter((k) => !FINDING_KEYS.has(k));
-        if (extras.length)
-          repairs.strippedKeys.push(
-            ...extras.map((k) => `findings[${index}].${k}`),
-          );
+  // Do not coerce findings: null → [] — that would turn a broken agent reply
+  // into a clean empty review. Keep null/non-array and let safeParse fail.
+  if ("findings" in next && Array.isArray(next.findings)) {
+    next.findings = next.findings.map((item, index) => {
+      const finding = asRecord(item);
+      if (!finding) return item;
+      const cleaned: Record<string, unknown> = {};
+      for (const key of FINDING_KEYS) {
+        if (key in finding) cleaned[key] = finding[key];
+      }
+      const extras = Object.keys(finding).filter((k) => !FINDING_KEYS.has(k));
+      if (extras.length)
+        repairs.strippedKeys.push(
+          ...extras.map((k) => `findings[${index}].${k}`),
+        );
 
-        const beforeLine = cleaned.line;
-        cleaned.line = coerceLine(cleaned.line);
-        if (cleaned.line !== beforeLine)
-          repairs.coercedFields.push(`findings[${index}].line`);
+      const beforeLine = cleaned.line;
+      cleaned.line = coerceLine(cleaned.line);
+      if (cleaned.line !== beforeLine)
+        repairs.coercedFields.push(`findings[${index}].line`);
 
-        const beforeSide = cleaned.side;
-        cleaned.side = coerceSide(cleaned.side);
-        if (cleaned.side !== beforeSide)
-          repairs.coercedFields.push(`findings[${index}].side`);
+      const beforeSide = cleaned.side;
+      cleaned.side = coerceSide(cleaned.side);
+      if (cleaned.side !== beforeSide)
+        repairs.coercedFields.push(`findings[${index}].side`);
 
-        const beforeSeverity = cleaned.severity;
-        cleaned.severity = coerceSeverity(cleaned.severity);
-        if (cleaned.severity !== beforeSeverity)
-          repairs.coercedFields.push(`findings[${index}].severity`);
+      const beforeSeverity = cleaned.severity;
+      cleaned.severity = coerceSeverity(cleaned.severity);
+      if (cleaned.severity !== beforeSeverity)
+        repairs.coercedFields.push(`findings[${index}].severity`);
 
-        cleaned.path = clipString(cleaned.path, 1024);
-        cleaned.issue = clipString(cleaned.issue, 300);
-        cleaned.impact = clipString(cleaned.impact, 500);
-        cleaned.fix = clipString(cleaned.fix, 500);
-        return cleaned;
-      });
-    }
+      cleaned.path = clipString(cleaned.path, 1024);
+      cleaned.issue = clipString(cleaned.issue, 300);
+      cleaned.impact = clipString(cleaned.impact, 500);
+      cleaned.fix = clipString(cleaned.fix, 500);
+      return cleaned;
+    });
   }
 
   if ("resolved" in next && next.resolved == null) {

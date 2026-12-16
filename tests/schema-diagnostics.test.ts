@@ -133,6 +133,15 @@ test("normalize strips extras and coerces common enum/type drift", () => {
   assert.equal(reviewResponse.safeParse(value).success, true);
 });
 
+test("normalize does not rewrite findings: null into an empty clean review", () => {
+  const { value } = normalizeReviewResponse({
+    summary: "looks fine",
+    findings: null,
+  });
+  assert.equal((value as { findings: unknown }).findings, null);
+  assert.equal(reviewResponse.safeParse(value).success, false); // pragma: allowlist secret
+});
+
 test("analyze recovers after normalize and logs diagnostics on hard failure", async () => {
   const bug: Finding = {
     path: "a.ts",
@@ -170,6 +179,16 @@ test("analyze recovers after normalize and logs diagnostics on hard failure", as
     );
     assert.ok(errors.some((line) => line.includes("Shape:")));
     assert.ok(errors.some((line) => line.includes("findings=missing")));
+
+    errors.length = 0;
+    await assert.rejects(
+      analyze(plan, config, async () => ({
+        summary: "null findings must not become a clean review",
+        findings: null,
+      })),
+      /Invalid agent response after normalize/,
+    );
+    assert.ok(errors.some((line) => /findings=null/.test(line)));
   } finally {
     console.error = original;
   }
