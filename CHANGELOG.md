@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.4 - 2026-12-16
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@941aacce91156ff51f7e97d8c10ee7987ac6a5df
+```
+
+Action steps inside the reusable workflow are pinned to `31a56808b0783a408a43047767ce2b0e059271f3`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- fix(review): tolerate trailing prose in model JSON replies
+- feat(review): float major tag v0 for always-latest Action pins
+
 ## v0.1.3 - 2026-12-16
 
 ## Upgrade
