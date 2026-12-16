@@ -11,6 +11,8 @@ on:
       - runtimes/**
       - schemas/**
       - src/**
+      - scripts/cut-release.mjs
+      - scripts/refresh-pins.mjs
       - .github/workflows/review.yml
   workflow_dispatch:
     inputs:

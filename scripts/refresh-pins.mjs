@@ -3,11 +3,12 @@
  * Refresh SHA pins for the published action and reusable workflow.
  *
  * Pin groups (must stay internally consistent):
- * - action: `.github/workflows/review.yml`, `docs/adding-an-agent.md`
- * - workflow: `examples/review.yml`, `.github/workflows/pr-review.yml`
+ * - action: `.github/workflows/review.yml`, `docs/adding-an-agent.md` (full SHAs)
+ * - workflow callers: `examples/review.yml`, `.github/workflows/pr-review.yml`
+ *   (prefer floating major `@v0`; SHA pins are still rewritten when present)
  *
- * Order matches docs/release.md: pin the action first, commit, then pin
- * callers to that workflow commit.
+ * Order matches docs/release.md: pin the action first, commit, then cut a
+ * release that moves `v0`. SHA-pinned callers are rewritten when needed.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -117,6 +118,45 @@ export function readPinnedWorkflowSha(text, slug = DEFAULT_REPO_SLUG) {
     ),
   );
   return match?.[1] ?? null;
+}
+
+/** Workflow caller ref: full SHA or floating major/tag (`v0`). */
+export function readPinnedWorkflowRef(text, slug = DEFAULT_REPO_SLUG) {
+  const match = text.match(
+    new RegExp(
+      `uses:\\s*${escapeRegExp(slug)}/\\.github/workflows/review\\.yml@([^\\s#]+)`,
+      "i",
+    ),
+  );
+  return match?.[1] ?? null;
+}
+
+export function isFloatingMajorRef(ref) {
+  return Boolean(ref && /^v\d+$/i.test(ref));
+}
+
+export function resolveGitRef(root, ref) {
+  if (!ref) return null;
+  if (FULL_SHA.test(ref)) return ref;
+  try {
+    const sha = git(root, ["rev-parse", `${ref}^{commit}`]).toLowerCase();
+    return FULL_SHA.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+export function latestSemverTagSha(root) {
+  try {
+    const tags = git(root, ["tag", "-l", "v*", "--sort=-v:refname"])
+      .split("\n")
+      .filter(Boolean)
+      .filter((name) => /^v\d+\.\d+\.\d+$/.test(name));
+    if (!tags[0]) return null;
+    return resolveGitRef(root, tags[0]);
+  } catch {
+    return null;
+  }
 }
 
 export function normalizePinRefs(text) {
@@ -300,8 +340,17 @@ function resolvePublishedShas(root, tip, slug) {
     readAt(root, tip, "examples/review.yml") ||
     (fs.existsSync(path.join(root, "examples/review.yml"))
       ? readFile(root, "examples/review.yml")
+      : "") ||
+    readAt(root, tip, ".github/workflows/pr-review.yml") ||
+    (fs.existsSync(path.join(root, ".github/workflows/pr-review.yml"))
+      ? readFile(root, ".github/workflows/pr-review.yml")
       : "");
-  const workflowSha = readPinnedWorkflowSha(caller, slug) || tip;
+  const ref = readPinnedWorkflowRef(caller, slug);
+  let workflowSha = null;
+  if (ref && FULL_SHA.test(ref)) workflowSha = ref;
+  else if (ref) workflowSha = resolveGitRef(root, ref) || latestSemverTagSha(root);
+  else workflowSha = latestSemverTagSha(root);
+  workflowSha = workflowSha || tip;
   const actionSha =
     pinnedActionShaAt(root, workflowSha, slug) ||
     pinnedActionShaAt(root, tip, slug) ||
@@ -443,9 +492,17 @@ export function syncPins(opts) {
   const pinned = pinnedActionShaAt(root, result.workflowSha, slug);
   if (pinned) result.actionSha = pinned;
   if (!result.commits.length) {
-    const published = resolvePublishedShas(root, tip, slug);
-    result.actionSha = published.actionSha;
-    result.workflowSha = published.workflowSha;
+    if (decision.refreshAction || decision.refreshWorkflow) {
+      // Callers may pin `@v0` (floating major); no workflow-file rewrite, but
+      // still release the tip / action-pin commit and move the major tag.
+      result.workflowSha = workflowSha;
+      const atTip = pinnedActionShaAt(root, result.workflowSha, slug);
+      if (atTip) result.actionSha = atTip;
+    } else {
+      const published = resolvePublishedShas(root, tip, slug);
+      result.actionSha = published.actionSha;
+      result.workflowSha = published.workflowSha;
+    }
   }
   result.changedFiles = [...new Set(result.changedFiles)];
   return result;

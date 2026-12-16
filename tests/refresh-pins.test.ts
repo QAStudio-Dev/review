@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import {
   classifyChanges,
   isActionTriggerPath,
+  isFloatingMajorRef,
   isPinRefreshMessage,
   normalizePinRefs,
   readPinnedActionSha,
+  readPinnedWorkflowRef,
   readPinnedWorkflowSha,
   rewriteActionPins,
   rewriteWorkflowPins,
@@ -52,6 +54,18 @@ test("reads the action SHA pinned by the reusable workflow", () => {
     readPinnedWorkflowSha(actionYaml),
     "88cfc5dba7f1e85933c3a5b745fe9aff7758c9fa",
   );
+  assert.equal(
+    readPinnedWorkflowRef(actionYaml),
+    "88cfc5dba7f1e85933c3a5b745fe9aff7758c9fa",
+  );
+  assert.equal(
+    readPinnedWorkflowRef(
+      "uses: qastudio-dev/review/.github/workflows/review.yml@v0\n",
+    ),
+    "v0",
+  );
+  assert.equal(isFloatingMajorRef("v0"), true);
+  assert.equal(isFloatingMajorRef("v0.1.2"), !1);
 });
 
 test("rewrites pins for a non-default repository slug", () => {
