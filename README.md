@@ -70,7 +70,7 @@ secrets:
 
 ## Progress
 
-While a review runs, the action posts one sticky PR comment and updates it as work advances: preparing the plan, each model **batch i of N** (with elapsed-time heartbeats during a long call), validating, then publishing. The comment shows an indeterminate loading bar plus phase text and elapsed time — not a percent estimate (model calls have no reliable completion signal). The comment is deleted when the advisory review is posted. Progress updates use the GitHub token in the action process only; they never include model output or the provider key.
+While a review runs, the action posts one sticky PR comment and updates it as work advances: preparing the plan, each model **batch i of N** (with elapsed-time heartbeats during a long call), validating, then publishing. The comment shows an animated spinner GIF plus phase text and elapsed time — not a percent estimate (model calls have no reliable completion signal). A newer push reuses that same sticky comment (interrupted runs must not leave orphans). The comment is deleted when the advisory review is posted. Progress updates use the GitHub token in the action process only; they never include model output or the provider key.
 
 ## Repo learnings (opt-in)
 
@@ -128,9 +128,9 @@ maxRequests: 4 # 1–10 agent invocations, not a provider billing cap
 
 When a batch includes Svelte or SvelteKit paths (`.svelte`, `+page*`, `+layout*`, `+server`, `hooks.server.*`, `svelte.config.*`), the prompt adds built-in **Framework notes** for common Svelte 5 agent pitfalls. Those notes do not count against the `guidance` character limit. For app-specific extras, see [examples/svelte-guidance.yml](examples/svelte-guidance.yml).
 
-The reviewer reads GitHub's comparison of the base and head SHAs, not a full working tree. GitHub returns up to 300 changed files. Binaries, missing or incomplete patches, common generated files, dependency directories, lockfiles and a few sensitive filenames are skipped. Each batch holds whole hunks up to 48,000 bytes. Oversized or excess hunks are skipped. The review reports skipped counts and marks incomplete coverage. Unplaceable findings appear in the summary with unverified locations.
+The reviewer reads GitHub's comparison of the base and head SHAs, not a full working tree. GitHub returns up to 300 changed files. Binaries, missing or incomplete patches, common generated files, dependency directories, lockfiles and a few sensitive filenames are skipped. Each batch holds whole hunks up to 48,000 bytes. Oversized or excess hunks are skipped. The review lists skipped paths under **Coverage** and marks incomplete coverage (that flag is automatic when anything is skipped — not a code finding by itself). Unplaceable findings appear with unverified locations.
 
-Each published review includes a **Merge confidence** section derived from findings and coverage: risk (`low` / `medium` / `high`) and whether the diff looks merge-ready, needs issues resolved before merge, or had incomplete coverage. Medium and high findings are labeled resolve-before-merge in inline comments. The reviewer still never posts a GitHub approve or request-changes review—confidence is guidance in the comment body only. A timeout, invalid reply, missing key or GitHub error fails the job instead of reporting a clean review. Leave the check optional in branch protection for advisory use.
+Each published review is structured for a quick skim: **Verdict**, **What changed** (model summary of the patch, tests in the diff, and residual risk), **Coverage**, and **How to read this** (risk `low` / `medium` / `high` plus readiness). Medium and high findings are labeled resolve-before-merge in inline comments. The reviewer still never posts a GitHub approve or request-changes review—confidence is guidance in the comment body only. A timeout, invalid reply, missing key or GitHub error fails the job instead of reporting a clean review. Leave the check optional in branch protection for advisory use.
 
 ## Try it locally
 

@@ -45,7 +45,6 @@ jobs:
       enable_learnings_pr: true
     secrets:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
-      # Optional after the reusable workflow pin includes learnings_merge_token:
-      # squash-merge learnings PRs with a different identity from github.token
-      # (e.g. fine-grained PAT / PIN_REFRESH_TOKEN with Contents + Pull requests write).
-      # learnings_merge_token: ${{ secrets.PIN_REFRESH_TOKEN }}
+      # Optional: squash-merge learnings PRs with a different identity from github.token
+      # (Contents + Pull requests write). Leave unset to leave PRs for a human.
+      learnings_merge_token: ${{ secrets.PIN_REFRESH_TOKEN }}

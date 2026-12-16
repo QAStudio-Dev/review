@@ -3,24 +3,35 @@ import assert from "node:assert/strict";
 import {
   ProgressHeartbeat,
   formatProgressBody,
+  isProgressCommentBody,
   progressMarker,
+  progressMarkerPrefix,
 } from "../src/github/progress.js";
 import { loadingIndicator } from "../src/github/presentation.js";
 
 const head = "a".repeat(40);
 
-test("loading indicator slides without a percent label", () => {
+test("loading indicator embeds an animated gif", () => {
   const a = loadingIndicator(0);
-  const b = loadingIndicator(2500);
-  assert.match(a, /^`[█░]+`$/);
+  assert.match(a, /progress-spinner\.gif/);
+  assert.match(a, /<img /);
   assert.doesNotMatch(a, /%/);
+});
+
+test("progress marker prefix matches across head SHAs", () => {
+  const a = progressMarker("a".repeat(40));
+  const b = progressMarker("b".repeat(40));
   assert.notEqual(a, b);
+  assert.ok(a.startsWith(progressMarkerPrefix));
+  assert.ok(isProgressCommentBody(a));
+  assert.ok(isProgressCommentBody(b));
+  assert.equal(isProgressCommentBody("unrelated"), false); // pragma: allowlist secret
 });
 
 test("formats sticky progress bodies with marker and phases", () => {
   const loading = formatProgressBody({ head, phase: "loading", files: 3 });
   assert.match(loading, /Gathering the diff/);
-  assert.match(loading, /█|░/);
+  assert.match(loading, /progress-spinner\.gif/);
   assert.doesNotMatch(loading, /\*\*\d+%\*\*/);
   assert.match(loading, new RegExp(progressMarker(head)));
   const batch = formatProgressBody({
@@ -34,7 +45,10 @@ test("formats sticky progress bodies with marker and phases", () => {
   });
   assert.match(batch, /Reading batch 2 of 4/);
   assert.match(batch, /1m 20s/);
-  assert.doesNotMatch(batch, /\*\*\d+%\*\*/);
+  assert.match(batch, /progress-spinner\.gif/);
+  const failed = formatProgressBody({ head, phase: "failed" });
+  assert.match(failed, /Hit a snag/);
+  assert.doesNotMatch(failed, /progress-spinner\.gif/);
   const validate = formatProgressBody({ head, phase: "validate" });
   assert.match(validate, /Checking the findings/);
   const publish = formatProgressBody({ head, phase: "publish" });

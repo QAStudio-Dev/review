@@ -53,6 +53,39 @@ export function sanitizeFailureDetail(text: string) {
   return line;
 }
 
+function errnoDetail(error: Error) {
+  const code = (error as NodeJS.ErrnoException).code;
+  const base = sanitizeFailureDetail(error.message);
+  if (code && !base.includes(code)) return `${base} [${code}]`;
+  return base;
+}
+
+/**
+ * Expand opaque Node/undici "fetch failed" errors with cause codes when present.
+ * Safe for CI logs — no prompts, tokens, or stacks.
+ */
+export function describeNetworkFailure(error: unknown, context: string) {
+  const parts = [sanitizeFailureDetail(context)].filter(Boolean);
+  let current: unknown = error;
+  for (let depth = 0; current instanceof Error && depth < 4; depth++) {
+    const detail = errnoDetail(current);
+    if (detail && !parts.some((p) => p.includes(detail) || detail.includes(p)))
+      parts.push(detail);
+    current = current.cause;
+  }
+  let message = parts.join(": ");
+  if (/fetch failed/i.test(message) && !/connectivity|DNS|ECONN|ENOTFOUND/i.test(message))
+    message += " — check provider/GitHub reachability, DNS, and credentials";
+  return message;
+}
+
+/** Top-level action/cli failure line with optional cause chain. */
+export function formatActionError(error: unknown) {
+  if (error instanceof SyntaxError) return "Invalid JSON data.";
+  if (!(error instanceof Error)) return String(error);
+  return describeNetworkFailure(error, error.message);
+}
+
 export function describeAgentFailure(
   name: string,
   child: Pick<
@@ -65,7 +98,7 @@ export function describeAgentFailure(
   if (err) {
     if (err.code === "ETIMEDOUT" || /ETIMEDOUT/i.test(err.message))
       return `${name} timed out after ${budgetMs}ms.`;
-    return `${name} failed to start (${sanitizeFailureDetail(err.message)}).`;
+    return `${name} failed to start (${errnoDetail(err)}).`;
   }
   if (child.signal === "SIGKILL")
     return `${name} timed out after ${budgetMs}ms.`;
@@ -73,8 +106,12 @@ export function describeAgentFailure(
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find(Boolean);
-  if (stderrLine)
-    return `${name} failed (${sanitizeFailureDetail(stderrLine)}).`;
+  if (stderrLine) {
+    const detail = sanitizeFailureDetail(stderrLine);
+    if (/^fetch failed$/i.test(detail))
+      return `${name} failed (provider network fetch failed — check connectivity, DNS, and key).`;
+    return `${name} failed (${detail}).`;
+  }
   return `${name} failed (exit ${child.status ?? "unknown"}). Check runtime installation, key, model access and timeout.`;
 }
 

@@ -40,7 +40,7 @@ test("high findings are blockers to resolve before merge", () => {
   assert.equal(c.readiness, "resolve_before_merge");
   assert.equal(c.blockers, 1);
   assert.match(formatMergeConfidence(c), /High risk/);
-  assert.match(formatMergeConfidence(c), /Resolve the reported issues/);
+  assert.match(formatMergeConfidence(c), /Resolve the reported findings/);
 });
 
 test("medium findings raise risk and ask to resolve before merge", () => {

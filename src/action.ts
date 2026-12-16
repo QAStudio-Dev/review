@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   createAdapter,
   createJsonAdapter,
+  formatActionError,
   installRuntime,
   parseTimeoutMs,
 } from "./adapters.js";
@@ -136,6 +137,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e instanceof SyntaxError ? "Invalid JSON data." : e.message);
+  console.error(formatActionError(e));
   process.exitCode = 1;
 });

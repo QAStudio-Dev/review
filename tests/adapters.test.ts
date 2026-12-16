@@ -14,6 +14,8 @@ import { execFileSync } from "node:child_process";
 import {
   createAdapter,
   describeAgentFailure,
+  describeNetworkFailure,
+  formatActionError,
   parseTimeoutMs,
   sanitizeFailureDetail,
 } from "../src/adapters.js";
@@ -69,6 +71,29 @@ test("timeout parsing and sanitized agent failure reasons", () => {
     sanitizeFailureDetail("Bearer sk_live_secretvalue Authorization"),
     /\[redacted\]/,
   );
+  assert.match(
+    describeAgentFailure(
+      "grok",
+      {
+        error: undefined,
+        status: 1,
+        signal: null,
+        stderr: "fetch failed\n",
+      },
+      300000,
+    ),
+    /provider network fetch failed/,
+  );
+  const nested = Object.assign(new Error("fetch failed"), {
+    cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.example"), {
+      code: "ENOTFOUND",
+    }),
+  });
+  assert.match(
+    describeNetworkFailure(nested, "GitHub GET /pulls network error"),
+    /ENOTFOUND/,
+  );
+  assert.match(formatActionError(nested), /connectivity|ENOTFOUND|fetch failed/);
 });
 
 test("missing keys, unavailable models and broken JSON never produce clean reports", async (t) => {

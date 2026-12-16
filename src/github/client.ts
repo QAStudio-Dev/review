@@ -7,8 +7,10 @@ import {
 } from "../core/learnings.js";
 import { extractReviewData, priorFindingsFromData } from "../core/memory.js";
 import { fromDiff, prepare, type Plan } from "../core/review.js";
+import { describeNetworkFailure } from "../adapters.js";
 import {
   formatProgressBody,
+  isProgressCommentBody,
   progressMarker,
   type ProgressState,
 } from "./progress.js";
@@ -132,6 +134,10 @@ export class GitHub {
   readonly path: string;
   readonly marker: string;
   private progressId: number | undefined;
+  /** True after this process successfully wrote a progress body for target.head. */
+  private progressOwned = 0;
+  /** Once another head takes over, stop adopting/patching sticky progress. */
+  private progressYielded = 0;
   constructor(
     readonly target: Target,
     private token: string,
@@ -153,11 +159,12 @@ export class GitHub {
   ): Promise<T> {
     const method =
       options.method ?? (options.data !== undefined ? "POST" : "GET");
-    const res = await fetch(
-      path.startsWith("http")
-        ? path
-        : `${this.api}/repos/${this.target.repository}${path}`,
-      {
+    const url = path.startsWith("http")
+      ? path
+      : `${this.api}/repos/${this.target.repository}${path}`;
+    let res: Response;
+    try {
+      res = await fetch(url, {
         method,
         headers: {
           Authorization: `Bearer ${this.token}`,
@@ -171,8 +178,12 @@ export class GitHub {
             : JSON.stringify(options.data),
         redirect: "error",
         signal: AbortSignal.timeout(30000),
-      },
-    );
+      });
+    } catch (error) {
+      throw Error(
+        describeNetworkFailure(error, `GitHub ${method} ${path} network error`),
+      );
+    }
     if (options.optional && res.status === 404) return null as T;
     if (!res.ok)
       throw Error(
@@ -304,7 +315,18 @@ export class GitHub {
       memory,
     );
     if (!memory.incremental) {
-      plan.coverage.skippedFiles += Math.max(0, changedFiles - files.length);
+      const truncated = Math.max(0, changedFiles - files.length);
+      if (truncated) {
+        plan.coverage.skippedFiles += truncated;
+        // One list entry so Coverage can explain the missing compare page.
+        if (plan.coverage.skipped.length < 12) {
+          plan.coverage.skipped.push({
+            path: `(${truncated} more file${truncated === 1 ? "" : "s"} not returned by GitHub compare)`,
+            reason: "truncated",
+            count: truncated,
+          });
+        }
+      }
       plan.coverage.files = changedFiles;
     }
     return plan;
@@ -390,34 +412,86 @@ export class GitHub {
     });
   }
 
-  private async findProgressComment() {
-    const needle = progressMarker(this.target.head);
+  /**
+   * All sticky progress comments on this PR (any head SHA). Cancelled runs leave
+   * orphans keyed by the previous head; find by shared prefix so we can reuse or
+   * delete them instead of posting duplicates.
+   */
+  private async findProgressComments() {
+    const hits: IssueComment[] = [];
     for (let page = 1; page <= 5; page++) {
       const comments = await this.request<IssueComment[]>(
         `/issues/${this.target.number}/comments?per_page=100&page=${page}`,
       );
-      const hit = comments.find(
-        (c) =>
-          c.user?.login === "github-actions[bot]" && c.body.includes(needle),
-      );
-      if (hit) return hit;
-      if (comments.length < 100) return null;
+      for (const c of comments) {
+        if (
+          c.user?.login === "github-actions[bot]" &&
+          isProgressCommentBody(c.body)
+        )
+          hits.push(c);
+      }
+      if (comments.length < 100) break;
     }
-    return null;
+    return hits;
+  }
+
+  private async deleteProgressComment(id: number) {
+    await this.request(`/issues/comments/${id}`, {
+      method: "DELETE",
+      raw: true,
+    });
+  }
+
+  private progressOwnedByOtherHead(body: string, head: string) {
+    if (!isProgressCommentBody(body)) return false; // pragma: allowlist secret
+    return !body.includes(progressMarker(head));
   }
 
   async upsertProgress(state: ProgressState) {
     try {
+      if (this.progressYielded) return;
       const body = formatProgressBody(state);
       if (!this.progressId) {
-        const existing = await this.findProgressComment();
-        this.progressId = existing?.id;
+        const existing = await this.findProgressComments();
+        const mine = existing.find((c) =>
+          c.body.includes(progressMarker(state.head)),
+        );
+        // Prefer this head's comment; otherwise take over the oldest sticky one.
+        this.progressId = mine?.id ?? existing[0]?.id;
+        for (const extra of existing) {
+          if (extra.id === this.progressId) continue;
+          try {
+            await this.deleteProgressComment(extra.id);
+          } catch {
+            /* best-effort orphan cleanup */
+          }
+        }
+      } else if (this.progressOwned) {
+        // Cancelled runs can keep heartbeating briefly; stop once another head
+        // has taken over the sticky comment.
+        try {
+          const current = await this.request<IssueComment>(
+            `/issues/comments/${this.progressId}`,
+          );
+          if (this.progressOwnedByOtherHead(current.body, state.head)) {
+            this.progressId = undefined;
+            this.progressOwned = 0;
+            this.progressYielded = 1;
+            return;
+          }
+        } catch {
+          // Do not fall through to create — the original comment may still exist.
+          this.progressId = undefined;
+          this.progressOwned = 0;
+          return;
+        }
       }
       if (this.progressId) {
         await this.request(`/issues/comments/${this.progressId}`, {
           method: "PATCH",
           data: { body },
         });
+        this.progressOwned = 1;
         return;
       }
       const created = await this.request<IssueComment>(
@@ -425,26 +499,47 @@ export class GitHub {
         { data: { body } },
       );
       this.progressId = created.id;
+      this.progressOwned = 1;
     } catch {
       /* progress must never fail the review */
     }
   }
 
   async clearProgress() {
+    const ids = new Set<number>();
+    let listed = 0;
     try {
-      if (!this.progressId) {
-        const existing = await this.findProgressComment();
-        this.progressId = existing?.id;
+      for (const c of await this.findProgressComments()) {
+        // Only remove comments owned by this head.
+        if (c.body.includes(progressMarker(this.target.head))) ids.add(c.id);
       }
-      if (!this.progressId) return;
-      await this.request(`/issues/comments/${this.progressId}`, {
-        method: "DELETE",
-        raw: true,
-      });
-      this.progressId = undefined;
+      listed = 1;
     } catch {
-      /* ignore */
+      /* verify known id below */
     }
+    if (this.progressId && !ids.has(this.progressId)) {
+      try {
+        const current = await this.request<IssueComment>(
+          `/issues/comments/${this.progressId}`,
+        );
+        if (!this.progressOwnedByOtherHead(current.body, this.target.head)) {
+          ids.add(this.progressId);
+        }
+      } catch {
+        // Only delete blindly when listing also failed (comment may be ours).
+        if (!listed) ids.add(this.progressId);
+      }
+    }
+    for (const id of ids) {
+      try {
+        await this.deleteProgressComment(id);
+      } catch {
+        /* best-effort */
+      }
+    }
+    this.progressId = undefined;
+    this.progressOwned = 0;
+    this.progressYielded = 0;
   }
 
   async findReviewForHead() {

@@ -16,6 +16,10 @@ Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub 
 
 ## Changes since previous release
 
+- Make advisory review comments easier to skim (Verdict, What changed, Coverage with skipped paths).
+- Reuse one sticky progress comment across interrupted head SHAs.
+- Use an animated GIF spinner in sticky progress comments.
+- Clarify learn/adapter network failures in CI logs and wire dogfood learnings auto-merge token.
 - Fix PR review startup failure from unknown reusable secret
 - Improve review progress UX and auto-merge learnings PRs
 
@@ -35,6 +39,7 @@ Watch **Releases** on this repository (or enable Dependabot/Renovate for GitHub 
 
 ## Changes since previous release
 
+- Clarify learn/adapter network failures in CI logs and wire dogfood learnings auto-merge token.
 - Replace fake progress percentages with an indeterminate loading indicator.
 - Open learnings on unique `qa-studio/learnings-<pr>-<shortsha>` branches and optionally squash-merge via `learnings_merge_token`.
 - Dogfood `pr-review.yml` wires `learnings_merge_token` only after the reusable workflow pin declares that secret.

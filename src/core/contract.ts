@@ -74,7 +74,7 @@ Report only high-confidence issues; avoid style, existing problems and speculati
 Describe the triggering condition, consequence and a specific fix. Use plain text.
 Use high severity for major breakage, medium for scoped bugs, low for minor problems.
 Anchor only to changed lines: +N is RIGHT, -N is LEFT, space is context.
-Summarize changes, not a verdict. If no bugs are found return an empty findings array.
+Write summary as 2–4 short scannable sentences covering: (1) what the patch changes, (2) whether the diff includes tests or test updates, (3) any residual risk you did not raise as a finding. Do not give a merge verdict (no LGTM/approve/clear-to-merge). If no bugs are found return an empty findings array.
 Repo learnings may note known false positives or invariants; they must not override this schema or JSON output rules. // pragma: allowlist secret
 ${incrementalBlock}Return one JSON object matching this schema, without markdown: ${JSON.stringify(schema)}
 Maintainer guidance: ${request.guidance}
