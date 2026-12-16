@@ -103,7 +103,17 @@ Markdown notes in the **consumer** repo under `.qastudio/learnings/` — not mod
 | --- | --- |
 | `enable_learnings: true` | Load active files from the PR **base** into the analyze prompt (path-matched when possible). |
 | `enable_learnings_pr: true` | After a same-repo merge, open a follow-up PR on `qa-studio/learnings-<pr>-<shortsha>` that only touches those files. |
-| `learnings_merge_token` (optional secret) | Squash-merge that PR with a different identity from `github.token` (Contents + Pull requests write). Without it, a human merges. |
+| `learnings_merge_token` (optional secret) | Squash-merge that PR after create. Leave unset for a human merge. |
+
+**Create path** (always uses `token`, usually `${{ github.token }}`): the learn job needs `contents: write` and `pull-requests: write`, plus **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**. That token creates the learnings branch and opens the PR (Git Data API). A merge PAT does **not** replace it and does not fix GitHub network/`GET /git/ref` failures during commit.
+
+**Optional auto-merge PAT** (`learnings_merge_token`):
+
+1. Create a personal access token for a user that is **not** `github-actions[bot]` (GitHub will not let the Actions bot merge its own PR).
+2. Classic PAT: `repo` scope. Fine-grained: repository access to this repo with **Contents** and **Pull requests** set to Read and write.
+3. Store it as an Actions secret (e.g. `LEARNINGS_MERGE_TOKEN`) — never commit the value.
+4. Pass `learnings_merge_token: ${{ secrets.LEARNINGS_MERGE_TOKEN }}` on the learn step (or the reusable-workflow secret of the same name).
+5. If `main` requires reviews or status checks, that PAT user must be allowed to merge, or the merge step warns and leaves the learnings PR open.
 
 Example learning file:
 

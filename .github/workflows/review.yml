@@ -25,7 +25,7 @@ on:
         required: true
       learnings_merge_token:
         required: false # pragma: allowlist secret
-        description: Optional token with a different identity from github.token to squash-merge learnings PRs (e.g. PIN_REFRESH_TOKEN with Contents + Pull requests write)
+        description: Optional PAT (different identity from github.token; classic repo or fine-grained Contents + Pull requests write) to squash-merge learnings PRs after create — does not create the branch/PR
 
 permissions: {}
 jobs:
