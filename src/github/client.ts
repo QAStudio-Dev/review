@@ -11,6 +11,7 @@ import { describeNetworkFailure } from "../adapters.js";
 import {
   formatProgressBody,
   isProgressCommentBody,
+  progressMarker,
   type ProgressState,
 } from "./progress.js";
 
@@ -133,6 +134,8 @@ export class GitHub {
   readonly path: string;
   readonly marker: string;
   private progressId: number | undefined;
+  /** True after this process successfully wrote a progress body for target.head. */
+  private progressOwned = 0;
   constructor(
     readonly target: Target,
     private token: string,
@@ -426,19 +429,44 @@ export class GitHub {
     });
   }
 
+  private progressOwnedByOtherHead(body: string, head: string) {
+    if (!isProgressCommentBody(body)) return false; // pragma: allowlist secret
+    return !body.includes(progressMarker(head));
+  }
+
   async upsertProgress(state: ProgressState) {
     try {
       const body = formatProgressBody(state);
       if (!this.progressId) {
         const existing = await this.findProgressComments();
-        // Keep the oldest sticky comment; delete newer orphans from interrupted runs.
-        this.progressId = existing[0]?.id;
-        for (const extra of existing.slice(1)) {
+        const mine = existing.find((c) =>
+          c.body.includes(progressMarker(state.head)),
+        );
+        // Prefer this head's comment; otherwise take over the oldest sticky one.
+        this.progressId = mine?.id ?? existing[0]?.id;
+        for (const extra of existing) {
+          if (extra.id === this.progressId) continue;
           try {
             await this.deleteProgressComment(extra.id);
           } catch {
             /* best-effort orphan cleanup */
           }
+        }
+      } else if (this.progressOwned) {
+        // Cancelled runs can keep heartbeating briefly; stop once another head
+        // has taken over the sticky comment.
+        try {
+          const current = await this.request<IssueComment>(
+            `/issues/comments/${this.progressId}`,
+          );
+          if (this.progressOwnedByOtherHead(current.body, state.head)) {
+            this.progressId = undefined;
+            this.progressOwned = 0;
+            return;
+          }
+        } catch {
+          this.progressId = undefined;
+          this.progressOwned = 0;
         }
       }
       if (this.progressId) {
@@ -446,6 +474,7 @@ export class GitHub {
           method: "PATCH",
           data: { body },
         });
+        this.progressOwned = 1;
         return;
       }
       const created = await this.request<IssueComment>(
@@ -453,27 +482,36 @@ export class GitHub {
         { data: { body } },
       );
       this.progressId = created.id;
+      this.progressOwned = 1;
     } catch {
       /* progress must never fail the review */
     }
   }
 
   async clearProgress() {
+    const ids = new Set<number>();
+    if (this.progressId) ids.add(this.progressId);
     try {
-      const existing = await this.findProgressComments();
-      const ids = new Set(existing.map((c) => c.id));
-      if (this.progressId) ids.add(this.progressId);
-      for (const id of ids) {
-        try {
-          await this.deleteProgressComment(id);
-        } catch {
-          /* best-effort */
-        }
+      for (const c of await this.findProgressComments()) {
+        // Only remove comments for this head (or unknown sticky bodies we own).
+        if (
+          c.body.includes(progressMarker(this.target.head)) ||
+          c.id === this.progressId
+        )
+          ids.add(c.id);
       }
-      this.progressId = undefined;
     } catch {
-      /* ignore */
+      /* still delete the known id below */
     }
+    for (const id of ids) {
+      try {
+        await this.deleteProgressComment(id);
+      } catch {
+        /* best-effort */
+      }
+    }
+    this.progressId = undefined;
+    this.progressOwned = 0;
   }
 
   async findReviewForHead() {

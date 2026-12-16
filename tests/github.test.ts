@@ -696,8 +696,80 @@ test("progress upsert reuses one sticky comment across head SHAs", async (t) => 
     total: 1,
   });
   assert.equal(issueComments.length, 1);
-  assert.equal(issueComments[0].id, 1);
+  assert.equal(issueComments[0].id, 2);
   assert.match(issueComments[0].body, new RegExp(progressMarker(newHead)));
   await client.clearProgress();
   assert.equal(issueComments.length, 0);
+});
+
+test("progress upsert stops after another head takes over the sticky comment", async (t) => {
+  const oldHead = "e".repeat(40);
+  const newHead = "f".repeat(40);
+  const issueComments: { id: number; user: { login: string }; body: string }[] =
+    [
+      {
+        id: 9,
+        user: { login: "github-actions[bot]" },
+        body: `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(oldHead)}`,
+      },
+    ];
+  let patches = 0;
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const send = (value: unknown) => res.end(JSON.stringify(value));
+    if (url.startsWith("/issues/3/comments?")) return send(issueComments);
+    if (url === "/issues/comments/9" && req.method === "GET")
+      return send(issueComments[0]);
+    if (url.startsWith("/issues/comments/") && req.method === "PATCH") {
+      patches++;
+      const id = Number(url.split("/").pop());
+      const hit = issueComments.find((c) => c.id === id)!;
+      hit.body = JSON.parse(body).body;
+      return send(hit);
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "DELETE") {
+      const id = Number(url.split("/").pop());
+      const idx = issueComments.findIndex((c) => c.id === id);
+      if (idx >= 0) issueComments.splice(idx, 1);
+      res.writeHead(204).end();
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const api = `http://127.0.0.1:${address.port}`;
+  const stale = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head: oldHead,
+      manual: false, // pragma: allowlist secret
+    },
+    "write",
+    api,
+  );
+  await stale.upsertProgress({
+    head: oldHead,
+    phase: "batch",
+    index: 1,
+    total: 1,
+  });
+  assert.equal(patches, 1);
+  // Newer head takes over the same sticky comment.
+  issueComments[0].body = `## QA Studio Review · Reading batch 1 of 1\n\n${progressMarker(newHead)}`;
+  await stale.upsertProgress({
+    head: oldHead,
+    phase: "batch",
+    index: 1,
+    total: 1,
+    elapsedMs: 15000,
+  });
+  assert.equal(patches, 1);
+  assert.match(issueComments[0].body, new RegExp(progressMarker(newHead)));
 });
