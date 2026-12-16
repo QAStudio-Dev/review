@@ -1,11 +1,7 @@
-import { loadingIndicator } from "./presentation.js";
+import { brandHeader, loadingIndicator } from "./presentation.js";
 
 export type ProgressPhase =
-  | "loading"
-  | "batch"
-  | "validate"
-  | "publish"
-  | "failed";
+  "loading" | "batch" | "validate" | "publish" | "failed";
 
 export interface ProgressState {
   head: string;
@@ -37,10 +33,18 @@ function formatElapsed(ms: number) {
 export function formatProgressBody(state: ProgressState) {
   const short = state.head.slice(0, 7);
   const bar = loadingIndicator(state.elapsedMs ?? 0);
-  const coverage =
-    state.files != null
-      ? `📁 ${state.files} file(s) in plan · ${state.skippedHunks ?? 0} skipped hunk(s)`
-      : "";
+  const coverageBits: string[] = [];
+  if (state.files != null) {
+    coverageBits.push(
+      `Reviewing ${state.files} file${state.files === 1 ? "" : "s"}`,
+    );
+  }
+  if (state.skippedHunks) {
+    coverageBits.push(
+      `${state.skippedHunks} large section${state.skippedHunks === 1 ? "" : "s"} skipped`,
+    );
+  }
+  const coverage = coverageBits.join(" · ");
   let title = "Warming up";
   let detail = "";
   if (state.phase === "loading") {
@@ -49,12 +53,13 @@ export function formatProgressBody(state: ProgressState) {
   } else if (state.phase === "batch") {
     const i = state.index ?? 1;
     const n = state.total ?? 1;
-    title = `Reading batch ${i} of ${n}`;
+    title =
+      n > 1 ? `Reviewing changes · ${i} of ${n}` : "Reviewing the changes";
     const running =
       state.elapsedMs != null
-        ? `\n⏳ Still thinking… ${formatElapsed(state.elapsedMs)} on this batch`
+        ? `\n>\n> ⏳ Still reviewing… ${formatElapsed(state.elapsedMs)}`
         : "";
-    detail = `Head \`${short}\`${running}${coverage ? `\n${coverage}` : ""}`;
+    detail = `Head \`${short}\`${running}${coverage ? `\n>\n> ${coverage}` : ""}`;
   } else if (state.phase === "validate") {
     title = "Checking the findings";
     detail = `Almost there — validating anchors for \`${short}\``;
@@ -66,10 +71,13 @@ export function formatProgressBody(state: ProgressState) {
     detail = `Something went wrong while reviewing \`${short}\`. Check the Actions log for details.`;
   }
   const media = state.phase === "failed" ? "" : bar;
+  const alertKind = state.phase === "failed" ? "CAUTION" : "NOTE";
+  const callout = [`> [!${alertKind}]`, `> ${detail}`].join("\n");
   return [
-    `## QA Studio Review · ${title}`,
+    brandHeader(),
+    `## Code review · ${title}`,
     media,
-    detail,
+    callout,
     progressMarker(state.head),
   ]
     .filter(Boolean)

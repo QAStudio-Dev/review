@@ -94,10 +94,12 @@ export function prepare(
   const batches: Batch[] = [];
   const skipped: SkippedFile[] = [];
   let bytes = 0,
+    ignoredFiles = 0,
     skippedFiles = 0,
     skippedHunks = 0;
   const noteSkip = (path: string, reason: SkipReason) => {
-    skippedFiles++;
+    if (reason === "ignored") ignoredFiles++;
+    else skippedFiles++;
     if (skipped.length < MAX_SKIPPED_LIST)
       skipped.push({ path: path || "(empty path)", reason });
   };
@@ -170,6 +172,7 @@ export function prepare(
     batches,
     coverage: {
       files: files.length,
+      ignoredFiles,
       skippedFiles,
       skippedHunks,
       skipped,

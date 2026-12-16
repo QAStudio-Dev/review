@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  QA_STUDIO_MARK_URL,
   codeSpan,
   coverageLine,
   coverageSection,
@@ -37,8 +38,10 @@ test("code spans keep path punctuation without markdown escapes", () => {
     coverage: { files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 },
     dataMarker: "<!-- data -->",
   });
-  assert.match(body, /\*\*Unverified:\*\* `price\.ts`:3/);
+  assert.match(body, /Unverified/);
+  assert.match(body, /`price\.ts`:3/);
   assert.doesNotMatch(body, /price\\\.ts/);
+  assert.match(body, /\[!NOTE\]/);
 });
 
 test("finding comments use severity color and clear sections", () => {
@@ -56,7 +59,7 @@ test("finding comments use severity color and clear sections", () => {
   assert.match(body, /Suggested fix/);
 });
 
-test("review body is scannable with verdict, what changed, and coverage", () => {
+test("ignored-only paths are Advisory, not Partial, with plain skipped list", () => {
   const body = formatReviewBody({
     summary:
       "Touches pricing. Tests cover the discount helper. Residual risk is config defaults.",
@@ -74,26 +77,29 @@ test("review body is scannable with verdict, what changed, and coverage", () => 
     unplaced: [],
     coverage: {
       files: 2,
-      skippedFiles: 1,
+      ignoredFiles: 1,
+      skippedFiles: 0,
       skippedHunks: 0,
       requests: 1,
       skipped: [{ path: "dist/action.mjs", reason: "ignored" }],
     },
     dataMarker: "<!-- data -->",
   });
-  assert.match(body, /Partial coverage/);
-  assert.match(body, /1 finding/);
-  assert.match(body, /\*\*Verdict:\*\*/);
+  assert.doesNotMatch(body, /Partial coverage/);
+  assert.match(body, /Code review · 1 finding/);
+  assert.match(body, /\[!CAUTION\]/);
+  assert.match(body, /\| Reviewed \| Skipped \| Findings \|/);
   assert.match(body, /### What changed/);
   assert.match(body, /Touches pricing/);
-  assert.match(body, /### Coverage/);
+  assert.match(body, /Skipped files \(1\)/);
   assert.match(body, /dist\/action\.mjs/);
-  assert.match(body, /ignored path/);
-  assert.match(body, /How to read this/);
+  assert.doesNotMatch(body, /marks coverage incomplete/);
+  assert.doesNotMatch(body, /skim skipped paths/);
+  assert.doesNotMatch(body, /How to read this/);
   assert.match(body, /High risk/);
-  assert.match(body, /incomplete coverage is not a code finding/i);
   assert.match(body, /Advisory only/);
   assert.match(body, /not a GitHub approval/);
+  assert.match(body, new RegExp(QA_STUDIO_MARK_URL.replace(/\./g, "\\.")));
   assert.match(
     coverageLine({ files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 }),
     /1\*\* file/,
@@ -111,7 +117,8 @@ test("review body is scannable with verdict, what changed, and coverage", () => 
   // Truncation sentinel count covers all omitted compare files — no "+more" footnote.
   const truncated = coverageSection({
     files: 20,
-    skippedFiles: 5,
+    ignoredFiles: 1,
+    skippedFiles: 4,
     skippedHunks: 0,
     requests: 1,
     skipped: [
@@ -130,7 +137,21 @@ test("review body is scannable with verdict, what changed, and coverage", () => 
     reviewStatus({ requests: 0, skippedFiles: 0, skippedHunks: 0 }),
     "Nothing to review",
   );
+  assert.equal(
+    reviewStatus({
+      requests: 1,
+      skippedFiles: 0,
+      skippedHunks: 0,
+      ignoredFiles: 3,
+    }),
+    "Advisory",
+  );
+  assert.equal(
+    reviewStatus({ requests: 1, skippedFiles: 1, skippedHunks: 0 }),
+    "Partial coverage",
+  );
   assert.match(reviewHeadline("Advisory", 0), /looking clean/);
+  assert.doesNotMatch(reviewHeadline("Advisory", 0), /Advisory/);
   assert.match(loadingIndicator(0), /progress-wave\.gif/);
   assert.doesNotMatch(loadingIndicator(0), /%/);
 
@@ -138,10 +159,46 @@ test("review body is scannable with verdict, what changed, and coverage", () => 
     summary: "Safe rename. Tests unchanged. Low residual risk.",
     findings: [],
     unplaced: [],
-    coverage: { files: 1, skippedFiles: 0, skippedHunks: 0, requests: 1 },
+    coverage: {
+      files: 4,
+      ignoredFiles: 3,
+      skippedFiles: 0,
+      skippedHunks: 0,
+      requests: 1,
+      skipped: [
+        { path: "dist/a.mjs", reason: "ignored" },
+        { path: "dist/b.mjs", reason: "ignored" },
+        { path: "dist/c.mjs", reason: "ignored" },
+      ],
+    },
     dataMarker: "<!-- data -->",
   });
+  assert.match(clean, /Code review · looking clean/);
+  assert.doesNotMatch(clean, /Partial coverage/);
+  assert.match(clean, /\[!TIP\]/);
   assert.match(clean, /Low risk/);
-  assert.match(clean, /looking merge-ready/);
-  assert.match(clean, /\*\*Findings:\*\* none/);
+  assert.match(clean, /looks merge-ready/);
+  assert.match(clean, /Skipped files \(3\)/);
+  assert.doesNotMatch(clean, /skim skipped/);
+});
+
+test("true coverage gaps still mark Partial", () => {
+  const body = formatReviewBody({
+    summary: "Partial read of a large diff.",
+    findings: [],
+    unplaced: [],
+    coverage: {
+      files: 3,
+      ignoredFiles: 0,
+      skippedFiles: 1,
+      skippedHunks: 2,
+      requests: 1,
+      skipped: [{ path: "big.bin", reason: "no_patch" }],
+    },
+    dataMarker: "<!-- data -->",
+  });
+  assert.match(body, /Partial coverage — looking clean/);
+  assert.match(body, /\[!IMPORTANT\]/);
+  assert.match(body, /coverage incomplete/);
+  assert.match(body, /2.*large section/);
 });

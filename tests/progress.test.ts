@@ -7,7 +7,11 @@ import {
   progressMarker,
   progressMarkerPrefix,
 } from "../src/github/progress.js";
-import { loadingIndicator } from "../src/github/presentation.js";
+import {
+  QA_STUDIO_MARK_URL,
+  QA_STUDIO_SITE_URL,
+  loadingIndicator,
+} from "../src/github/presentation.js";
 
 const head = "a".repeat(40);
 
@@ -30,10 +34,25 @@ test("progress marker prefix matches across head SHAs", () => {
 
 test("formats sticky progress bodies with marker and phases", () => {
   const loading = formatProgressBody({ head, phase: "loading", files: 3 });
-  assert.match(loading, /Gathering the diff/);
+  assert.match(loading, /Code review · Gathering the diff/);
   assert.match(loading, /progress-wave\.gif/);
+  assert.match(loading, /\[!NOTE\]/);
+  assert.match(loading, new RegExp(QA_STUDIO_MARK_URL.replace(/\./g, "\\.")));
+  assert.match(loading, new RegExp(QA_STUDIO_SITE_URL.replace(/\./g, "\\.")));
   assert.doesNotMatch(loading, /\*\*\d+%\*\*/);
   assert.match(loading, new RegExp(progressMarker(head)));
+
+  const single = formatProgressBody({
+    head,
+    phase: "batch",
+    index: 1,
+    total: 1,
+    files: 3,
+  });
+  assert.match(single, /Reviewing the changes/);
+  assert.doesNotMatch(single, /batch/i);
+  assert.doesNotMatch(single, /1 of 1/);
+
   const batch = formatProgressBody({
     head,
     phase: "batch",
@@ -43,12 +62,17 @@ test("formats sticky progress bodies with marker and phases", () => {
     files: 3,
     skippedHunks: 1,
   });
-  assert.match(batch, /Reading batch 2 of 4/);
+  assert.match(batch, /Reviewing changes · 2 of 4/);
   assert.match(batch, /1m 20s/);
+  assert.match(batch, /Reviewing 3 files/);
+  assert.match(batch, /1 large section skipped/);
   assert.match(batch, /progress-wave\.gif/);
+
   const failed = formatProgressBody({ head, phase: "failed" });
   assert.match(failed, /Hit a snag/);
+  assert.match(failed, /\[!CAUTION\]/);
   assert.doesNotMatch(failed, /progress-wave\.gif/);
+
   const validate = formatProgressBody({ head, phase: "validate" });
   assert.match(validate, /Checking the findings/);
   const publish = formatProgressBody({ head, phase: "publish" });

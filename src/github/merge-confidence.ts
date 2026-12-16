@@ -19,6 +19,19 @@ export interface MergeConfidence {
 
 const rank = (severity: Finding["severity"]) => priorities.indexOf(severity);
 
+/** True coverage gaps only — intentional ignores do not mark incomplete. */
+export function isIncompleteCoverage(coverage: {
+  requests: number;
+  skippedFiles: number;
+  skippedHunks: number;
+}) {
+  return (
+    coverage.requests === 0 ||
+    coverage.skippedFiles > 0 ||
+    coverage.skippedHunks > 0
+  );
+}
+
 /** Derive merge confidence from published findings and review coverage. */
 export function assessMergeConfidence(options: {
   findings: Finding[];
@@ -30,10 +43,7 @@ export function assessMergeConfidence(options: {
   };
 }): MergeConfidence {
   const all = [...options.findings, ...options.unplaced];
-  const incomplete =
-    options.coverage.requests === 0 ||
-    options.coverage.skippedFiles > 0 ||
-    options.coverage.skippedHunks > 0;
+  const incomplete = isIncompleteCoverage(options.coverage);
   const blockers = all.filter((f) => f.severity === "high").length;
 
   let risk: MergeRisk = "low";
@@ -65,34 +75,34 @@ const riskLabel: Record<MergeRisk, string> = {
 };
 
 const readinessLine: Record<MergeReadiness, string> = {
-  clear: "No findings on the reviewed diff — looking merge-ready.",
-  resolve_before_merge: "Resolve the reported findings before merging.",
-  incomplete:
-    "Some files/hunks were skipped — incomplete coverage is not a code finding by itself.",
+  clear: "looks merge-ready",
+  resolve_before_merge: "resolve findings before merging",
+  incomplete: "coverage incomplete",
 };
 
-export function formatMergeConfidence(confidence: MergeConfidence) {
-  const details: string[] = [];
-  if (confidence.blockers) {
-    details.push(
-      `${confidence.blockers} high-severity finding${confidence.blockers === 1 ? "" : "s"} to resolve before merge`,
-    );
-  } else if (confidence.issues) {
-    details.push(
-      `${confidence.issues} finding${confidence.issues === 1 ? "" : "s"} reported`,
-    );
-  } else if (!confidence.incomplete) {
-    details.push("no findings reported");
-  }
-  if (confidence.incomplete) {
-    details.push("skipped paths/hunks listed under Coverage");
-  }
+/** GitHub alert tag for colored verdict callouts. */
+export function verdictAlertKind(confidence: MergeConfidence) {
+  if (confidence.risk === "high") return "CAUTION" as const;
+  if (confidence.incomplete) return "IMPORTANT" as const;
+  if (
+    confidence.readiness === "resolve_before_merge" ||
+    confidence.risk === "medium"
+  )
+    return "WARNING" as const;
+  return "TIP" as const;
+}
 
+export function formatVerdictAlert(
+  confidence: MergeConfidence,
+  findingCount: number,
+) {
+  const kind = verdictAlertKind(confidence);
+  const findings =
+    findingCount === 0
+      ? "**0 findings**"
+      : `**${findingCount} finding${findingCount === 1 ? "" : "s"}**`;
   return [
-    "### How to read this",
-    `${riskLabel[confidence.risk]} · ${readinessLine[confidence.readiness]}`,
-    details.length ? `_${details.join(" · ")}_` : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+    `> [!${kind}]`,
+    `> ${riskLabel[confidence.risk]} · ${readinessLine[confidence.readiness]} · ${findings}`,
+  ].join("\n");
 }
