@@ -1,4 +1,4 @@
-import { readConfig, type Finding } from "../core/contract.js";
+import { readConfig, type Finding, type Summary } from "../core/contract.js";
 import {
   formatPullContext,
   issueNumbersFromText,
@@ -375,7 +375,7 @@ export class GitHub {
   async priorReview(): Promise<{
     sha: string;
     findings: Finding[];
-    summary: string;
+    summary?: Summary;
   } | null> {
     let latest: Previous | null = null;
     for (let page = 1; ; page++) {
@@ -399,7 +399,7 @@ export class GitHub {
     return {
       sha: latest.commit_id,
       findings: priorFindingsFromData(data),
-      summary: data?.summary ?? "",
+      summary: data?.summary,
     };
   }
 

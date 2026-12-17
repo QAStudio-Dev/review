@@ -3,9 +3,56 @@
   "type": "object",
   "properties": {
     "summary": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 600
+      "type": "object",
+      "properties": {
+        "changes": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "feature",
+                  "bugfix",
+                  "performance",
+                  "refactor",
+                  "docs",
+                  "other"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "category",
+              "text"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "tests": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "residualRisk": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "changes",
+        "tests",
+        "residualRisk"
+      ],
+      "additionalProperties": {}
     },
     "findings": {
       "maxItems": 20,

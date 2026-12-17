@@ -19,6 +19,7 @@ import {
   parseTimeoutMs,
   sanitizeFailureDetail,
 } from "../src/adapters.js";
+import { summaryFixture } from "./summary-fixture.js";
 
 const cases = ["zero-discount", "preserve-zero"].map((name) =>
   JSON.parse(readFileSync(`evals/cases/${name}.json`, "utf8")),
@@ -113,7 +114,7 @@ test("timeout parsing and sanitized agent failure reasons", () => {
 });
 
 test("openai-compatible tolerates trailing prose after model JSON", async (t) => {
-  const reply = { summary: "Mock review", findings: [], resolved: [] };
+  const reply = { summary: summaryFixture("Mock review"), findings: [], resolved: [] };
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({
       choices: [
@@ -157,7 +158,7 @@ test("missing keys, unavailable models and broken JSON never produce clean repor
 });
 
 for (const item of cases) {
-  const reply = { summary: "Mock review", findings: item.expected };
+  const reply = { summary: summaryFixture("Mock review"), findings: item.expected };
   test(`Chat Completions contract: ${item.reason}`, async (t) => {
     t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
       assert.equal(url.href, "https://model.test/v1/chat/completions");
@@ -264,5 +265,5 @@ test("custom agent wrapper produces replayable results", (t) => {
     ["dist/cli.mjs", "--results", path],
     { input: cases[0].diff, encoding: "utf8" },
   );
-  assert.match(JSON.parse(replay).summary, /Demo only/);
+  assert.match(JSON.parse(replay).summary.changes[0].text, /Demo only/);
 });

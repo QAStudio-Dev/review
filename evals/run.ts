@@ -64,7 +64,14 @@ for (const file of readdirSync(dir)
     plan,
     config,
     adapter ??
-      (async () => ({ summary: test.reason, findings: test.expected })),
+      (async () => ({
+        summary: {
+          changes: [{ category: "other", text: test.reason.slice(0, 200) }],
+          tests: "Eval fixture.",
+          residualRisk: "Eval fixture.",
+        },
+        findings: test.expected,
+      })),
   );
   if (adapter) stats.requests++;
   const missing = new Set(test.expected.map(location));

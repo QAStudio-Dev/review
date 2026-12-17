@@ -1,12 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readConfig, type Finding } from "../src/core/contract.js";
+import {
+  mergeSummaries,
+  readConfig,
+  type Finding,
+} from "../src/core/contract.js";
 import {
   analyze,
   fromDiff,
   prepare,
   validateReport,
 } from "../src/core/review.js";
+import { summaryFixture } from "./summary-fixture.js";
 
 const config = readConfig();
 const diff = `diff --git a/old.ts b/new.ts
@@ -31,7 +36,7 @@ const bug: Finding = {
 };
 const mock =
   (...findings: Finding[]) =>
-  async () => ({ summary: "Change", findings });
+  async () => ({ summary: summaryFixture(), findings });
 
 test("maps rename, left/right and context; isolates unverified findings", async () => {
   const del: Finding = { ...bug, side: "LEFT", line: 10 };
@@ -58,6 +63,33 @@ test("prioritizes before limiting and deduplicates repeated comments", async () 
     mock(bug, { ...high, issue: "Urgent" }),
   );
   assert.equal(one.findings[0].issue, "Urgent");
+});
+
+test("merges batch summaries with category dedupe", () => {
+  const merged = mergeSummaries([
+    summaryFixture("Adds cache", {
+      changes: [{ category: "feature", text: "Adds cache" }],
+      tests: "Adds unit tests.",
+      residualRisk: "Cache invalidation.",
+    }),
+    summaryFixture("Adds cache", {
+      changes: [
+        { category: "feature", text: "Adds cache" },
+        { category: "performance", text: "Cuts latency" },
+      ],
+      tests: "Adds unit tests.",
+      residualRisk: "Race on warm path.",
+    }),
+  ]);
+  assert.deepEqual(merged.changes, [
+    { category: "feature", text: "Adds cache" },
+    { category: "performance", text: "Cuts latency" },
+  ]);
+  assert.equal(merged.tests, "Adds unit tests.");
+  assert.equal(
+    merged.residualRisk,
+    "Cache invalidation. Race on warm path.",
+  );
 });
 
 test("invalid responses, failed batches and unknown config fail closed", async () => {

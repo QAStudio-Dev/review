@@ -1,4 +1,9 @@
-import type { Finding } from "../core/contract.js";
+import {
+  CATEGORY_LABELS,
+  changeCategories,
+  type Finding,
+  type Summary,
+} from "../core/contract.js";
 import type { SkippedFile } from "../core/review.js";
 import {
   assessMergeConfidence,
@@ -210,8 +215,26 @@ export function coverageLine(coverage: {
   return bits.join(" · ");
 }
 
+/** Render categorized changelog bullets for the review body. */
+export function formatChangelog(value: Summary): string {
+  const sections: string[] = [];
+  for (const category of changeCategories) {
+    const items = value.changes.filter((item) => item.category === category);
+    if (!items.length) continue;
+    sections.push(
+      [
+        `**${CATEGORY_LABELS[category]}**`,
+        ...items.map((item) => `- ${plain(item.text)}`),
+      ].join("\n"),
+    );
+  }
+  sections.push(`**Tests**\n- ${plain(value.tests)}`);
+  sections.push(`**Residual risk**\n- ${plain(value.residualRisk)}`);
+  return sections.join("\n\n");
+}
+
 export function formatReviewBody(options: {
-  summary: string;
+  summary: Summary;
   findings: Finding[];
   unplaced: Finding[];
   coverage: CoverageInput;
@@ -230,7 +253,7 @@ export function formatReviewBody(options: {
     formatVerdictAlert(confidence, count),
     metricsTable(options.coverage, count),
     "### What changed",
-    plain(options.summary),
+    formatChangelog(options.summary),
     coverageSection(options.coverage),
   ];
   if (options.unplaced.length) {
