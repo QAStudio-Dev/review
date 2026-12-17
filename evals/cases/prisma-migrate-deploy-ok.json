@@ -1,0 +1,5 @@
+{
+  "reason": "Additive migrate deploy on a shared database is the safe path; should not flag.",
+  "diff": "--- a/scripts/reset-db.ts\n+++ b/scripts/reset-db.ts\n@@ -1,6 +1,6 @@\n import { execSync } from 'node:child_process';\n \n export function applyMigrations() {\n-  execSync('npx prisma migrate deploy');\n+  execSync('npx prisma migrate deploy', { stdio: 'inherit' });\n }\n",
+  "expected": []
+}

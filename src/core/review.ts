@@ -22,6 +22,7 @@ import {
   carryForward,
   formatPriorFindings,
 } from "./memory.js";
+import { isHighRiskPath, orderByRisk } from "./risk.js";
 import {
   describeRepairs,
   formatSchemaFailure,
@@ -90,6 +91,7 @@ export function prepare(
     prior: [],
     incremental: false, // pragma: allowlist secret
   },
+  context = "",
 ) {
   const ignored = picomatch([...exclusions, ...config.ignore], {
     dot: true,
@@ -98,6 +100,7 @@ export function prepare(
   const priorText = formatPriorFindings(memory.prior);
   const batches: Batch[] = [];
   const skipped: SkippedFile[] = [];
+  const highRiskSkippedPaths = new Set<string>();
   let bytes = 0,
     ignoredFiles = 0,
     skippedFiles = 0,
@@ -105,10 +108,14 @@ export function prepare(
   const noteSkip = (path: string, reason: SkipReason) => {
     if (reason === "ignored") ignoredFiles++;
     else skippedFiles++;
+    if (reason !== "ignored" && isHighRiskPath(path)) {
+      highRiskSkippedPaths.add(path || "(empty path)");
+    }
     if (skipped.length < MAX_SKIPPED_LIST)
       skipped.push({ path: path || "(empty path)", reason });
   };
-  for (const { path, chunks } of files) {
+  // Prefer auth / schema / public API / reporter paths when the budget truncates.
+  for (const { path, chunks } of orderByRisk(files)) {
     if (!path) {
       noteSkip(path, "empty");
       continue;
@@ -142,12 +149,14 @@ export function prepare(
         bytes + size > config.maxInputBytes
       ) {
         skippedHunks++;
+        if (isHighRiskPath(path)) highRiskSkippedPaths.add(path);
         continue;
       }
       let batch = batches.at(-1);
       if (!batch || Buffer.byteLength(batch.request.diff) + size > limit) {
         if (batches.length >= config.maxRequests) {
           skippedHunks++;
+          if (isHighRiskPath(path)) highRiskSkippedPaths.add(path);
           continue;
         }
         batch = {
@@ -157,6 +166,7 @@ export function prepare(
             learnings: "",
             priorFindings: priorText,
             incremental: memory.incremental,
+            context,
             diff: "",
           },
           anchors: new Set(),
@@ -173,6 +183,18 @@ export function prepare(
       selectLearningsForDiff(learnings, batch.request.diff),
     );
   }
+  // Prefer high-risk file gaps in the Coverage list; do not invent entries for
+  // hunk-budget skips (those are counted via skippedHunks + highRiskSkipped).
+  if (highRiskSkippedPaths.size && skipped.length) {
+    const prioritized: SkippedFile[] = [];
+    const rest: SkippedFile[] = [];
+    for (const entry of skipped) {
+      (highRiskSkippedPaths.has(entry.path) ? prioritized : rest).push(entry);
+    }
+    skipped.length = 0;
+    skipped.push(...prioritized, ...rest);
+    if (skipped.length > MAX_SKIPPED_LIST) skipped.length = MAX_SKIPPED_LIST;
+  }
   return {
     batches,
     coverage: {
@@ -181,6 +203,7 @@ export function prepare(
       skippedFiles,
       skippedHunks,
       skipped,
+      highRiskSkipped: highRiskSkippedPaths.size,
       bytes,
       requests: batches.length,
     },

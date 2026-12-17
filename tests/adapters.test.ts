@@ -29,6 +29,7 @@ const request = {
   learnings: "",
   priorFindings: "",
   incremental: false, // pragma: allowlist secret
+  context: "",
   diff: "patch",
 };
 

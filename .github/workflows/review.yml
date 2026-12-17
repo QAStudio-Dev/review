@@ -44,6 +44,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      issues: read
     outputs:
       report: ${{ steps.review.outputs.report }}
     steps:
@@ -97,6 +98,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: read
     steps:
       - name: Install pinned agent runtime
         uses: qastudio-dev/review@f2328d71f525ded4852d9db9fc3674573b4135ef

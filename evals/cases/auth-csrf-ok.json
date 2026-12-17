@@ -1,0 +1,5 @@
+{
+  "reason": "Keeping CSRF validation while clarifying the error path should not flag.",
+  "diff": "--- a/src/lib/server/sessions.ts\n+++ b/src/lib/server/sessions.ts\n@@ -1,6 +1,6 @@\n export async function requireCsrfForSession(event: RequestEvent) {\n   const token = event.request.headers.get('x-csrf');\n-  if (!token || token !== event.locals.csrf) throw error(403, 'CSRF');\n+  if (!token || token !== event.locals.csrf) throw error(403, 'Invalid CSRF token');\n   return true;\n }\n",
+  "expected": []
+}

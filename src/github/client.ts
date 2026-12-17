@@ -1,5 +1,10 @@
 import { readConfig, type Finding } from "../core/contract.js";
 import {
+  formatPullContext,
+  issueNumbersFromText,
+  type IssueContextInput,
+} from "../core/context.js";
+import {
   LEARNINGS_DIR,
   MAX_LEARNING_FILES,
   parseLearningFiles,
@@ -20,6 +25,8 @@ interface Pull {
   state: string;
   draft: boolean;
   merged?: boolean;
+  title?: string;
+  body?: string | null;
   head: Ref;
   base: Ref;
   changed_files: number;
@@ -271,7 +278,8 @@ export class GitHub {
           ),
         );
       }
-      if (options.optional && res.status === 404) return null as T;
+      if (options.optional && (res.status === 404 || res.status === 410))
+        return null as T;
       // 429 means GitHub refused the call — safe to replay for any method.
       // 502/503/504 are ambiguous after a write may have landed — GET/HEAD only.
       if (
@@ -395,12 +403,45 @@ export class GitHub {
     };
   }
 
+
+  /** PR title/body plus linked same-repo issue text (capped; untrusted). */
+  async loadPullContext(pr: Pull): Promise<string> {
+    const numbers = issueNumbersFromText([pr.title, pr.body], {
+      repository: this.target.repository,
+    });
+    const issues: IssueContextInput[] = [];
+    for (const number of numbers) {
+      try {
+        const issue = await this.request<{
+          number: number;
+          title: string;
+          body: string | null;
+          state: string;
+          pull_request?: unknown;
+        } | null>(`/issues/${number}`, { optional: true });
+        if (!issue || issue.pull_request) continue;
+        issues.push({
+          number: issue.number,
+          title: issue.title,
+          body: issue.body,
+          state: issue.state,
+        });
+      } catch {
+        // Missing issues:read, deleted/forbidden issues, or transient failures
+        // must not abort the review — context is best-effort.
+        continue;
+      }
+    }
+    return formatPullContext({ title: pr.title, body: pr.body }, issues);
+  }
+
   private planFromCompare(
     files: Change[],
     config: ReturnType<typeof readConfig>,
     learnings: Learning[],
     memory: { prior: Finding[]; incremental: boolean },
     changedFiles: number,
+    context = "",
   ): Plan {
     const plan = prepare(
       files.map((f) => {
@@ -418,6 +459,7 @@ export class GitHub {
       config,
       learnings,
       memory,
+      context,
     );
     if (!memory.incremental) {
       const truncated = Math.max(0, changedFiles - files.length);
@@ -454,6 +496,7 @@ export class GitHub {
       ? await this.loadLearnings(base)
       : [];
     const prior = await this.priorReview();
+    const context = await this.loadPullContext(pr);
     // Unlike pulls/:id/files this comparison can't move to an unapproved head.
     const full = await this.request<{ files: Change[] }>(
       `/compare/${base}...${this.target.head}?per_page=1`,
@@ -465,6 +508,7 @@ export class GitHub {
       learnings,
       { prior: [], incremental: false }, // pragma: allowlist secret
       pr.changed_files,
+      context,
     );
 
     let incremental = false; // pragma: allowlist secret
@@ -489,6 +533,7 @@ export class GitHub {
         incremental,
       },
       pr.changed_files,
+      context,
     );
 
     return {

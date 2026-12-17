@@ -109,6 +109,8 @@ export type CoverageInput = {
   requests: number;
   ignoredFiles?: number;
   skipped?: SkippedFile[];
+  /** High-risk paths (auth/schema/API/reporter) skipped by budget or gaps. */
+  highRiskSkipped?: number;
 };
 
 export function reviewedFileCount(coverage: CoverageInput) {
@@ -167,6 +169,12 @@ export function coverageSection(coverage: CoverageInput) {
   if (coverage.skippedHunks) {
     parts.push(
       `> [!NOTE]\n> **${coverage.skippedHunks}** large section${coverage.skippedHunks === 1 ? "" : "s"} skipped (oversized or over the review budget)`,
+    );
+  }
+
+  if (coverage.highRiskSkipped) {
+    parts.push(
+      `> [!WARNING]\n> **${coverage.highRiskSkipped}** high-risk path${coverage.highRiskSkipped === 1 ? "" : "s"} (auth, schema, public API, or reporter) were not fully reviewed — prefer a smaller PR or raise \`maxRequests\` / \`maxInputBytes\`.`,
     );
   }
 

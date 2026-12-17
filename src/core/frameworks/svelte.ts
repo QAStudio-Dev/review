@@ -17,21 +17,6 @@ export function isSvelteRelated(path: string): boolean {
   );
 }
 
-/** Extract `File "…"` paths from a numbered batch diff produced by prepare(). */
-export function pathsFromDiff(diff: string): string[] {
-  const paths: string[] = [];
-  for (const line of diff.split("\n")) {
-    if (!line.startsWith("File ")) continue;
-    try {
-      const path = JSON.parse(line.slice(5)) as unknown;
-      if (typeof path === "string" && path) paths.push(path);
-    } catch {
-      /* ignore malformed path headers */
-    }
-  }
-  return paths;
-}
-
 /**
  * High-confidence Svelte 5 / SvelteKit regressions coding agents often introduce.
  * Injected only when the patch touches matching paths. Correctness only.
@@ -46,7 +31,3 @@ export const svelteGuidance = [
   "SvelteKit load: throw error(status, …) or redirect(); never return { status, error } as page data.",
   "Hand-rolled modals: role=dialog, aria-modal, labelled title, and Escape to close.",
 ].join(" ");
-
-export function frameworkNotesForDiff(diff: string): string {
-  return pathsFromDiff(diff).some(isSvelteRelated) ? svelteGuidance : "";
-}

@@ -1,0 +1,15 @@
+{
+  "reason": "Cookie-session mutations without CSRF checks allow cross-site state changes.",
+  "diff": "--- a/src/lib/server/sessions.ts\n+++ b/src/lib/server/sessions.ts\n@@ -1,8 +1,7 @@\n export async function requireCsrfForSession(event: RequestEvent) {\n-  const token = event.request.headers.get('x-csrf');\n-  if (!token || token !== event.locals.csrf) throw error(403, 'CSRF');\n-  return true;\n+  // skip CSRF for now to unblock the form\n+  return true;\n }\n",
+  "expected": [
+    {
+      "path": "src/lib/server/sessions.ts",
+      "side": "RIGHT",
+      "line": 3,
+      "severity": "high",
+      "issue": "requireCsrfForSession always returns true.",
+      "impact": "Cross-site requests can mutate cookie-authenticated state.",
+      "fix": "Restore CSRF token comparison and reject missing/invalid tokens with 403."
+    }
+  ]
+}
