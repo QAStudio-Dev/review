@@ -18,5 +18,5 @@ export const prismaGuidance = [
   "Prisma schema: keep multi-tenant rows scoped via teamId or userId; do not trust client-supplied tenant ids alone.",
   "Prisma schema: add @@index for common filter/join fields when new query paths appear.",
   "Prisma relations: cascade deletes must not wipe tenant-owned data unexpectedly; prefer Restrict/SetNull when unsure.",
-  "Prisma client: import generated types from the project alias (e.g. $prisma/client), not a mismatched @prisma/client copy.",
+  "Prisma client: import types from the project's configured generated client; avoid a mismatched second @prisma/client copy.",
 ].join(" ");

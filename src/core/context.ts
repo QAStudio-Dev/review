@@ -15,18 +15,42 @@ export interface IssueContextInput {
   state?: string;
 }
 
-/** Parse same-repo `#123` issue references from PR title/body (order preserved). */
-export function issueNumbersFromText(...parts: (string | null | undefined)[]) {
+function pushIssue(
+  numbers: number[],
+  seen: Set<number>,
+  n: number,
+): boolean {
+  if (!Number.isSafeInteger(n) || n < 1 || seen.has(n))
+    return false; // pragma: allowlist secret
+  seen.add(n);
+  numbers.push(n);
+  return numbers.length >= MAX_ISSUE_REFS;
+}
+
+/**
+ * Parse same-repo `#123` and `https://github.com/owner/repo/issues/123`
+ * references from PR title/body (order preserved).
+ */
+export function issueNumbersFromText(
+  parts: Array<string | null | undefined>,
+  options: { repository?: string } = {},
+) {
   const seen = new Set<number>();
   const numbers: number[] = [];
+  const repo = options.repository?.toLowerCase();
   for (const part of parts) {
     if (!part) continue;
+    for (const match of part.matchAll(
+      /https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/(\d+)\b/gi,
+    )) {
+      const full = (match[1] ?? "").toLowerCase();
+      const n = Number(match[2]);
+      if (repo && full !== repo) continue;
+      if (pushIssue(numbers, seen, n)) return numbers;
+    }
     for (const match of part.matchAll(/(?:^|[^A-Za-z0-9_/])#(\d+)\b/g)) {
       const n = Number(match[1]);
-      if (!Number.isSafeInteger(n) || n < 1 || seen.has(n)) continue;
-      seen.add(n);
-      numbers.push(n);
-      if (numbers.length >= MAX_ISSUE_REFS) return numbers;
+      if (pushIssue(numbers, seen, n)) return numbers;
     }
   }
   return numbers;
@@ -69,10 +93,7 @@ export function formatPullContext(
   }
   if (!lines.length) return "";
   let text = lines.join("\n");
-  while (
-    Buffer.byteLength(text) > MAX_CONTEXT_BYTES &&
-    lines.length > 1
-  ) {
+  while (Buffer.byteLength(text) > MAX_CONTEXT_BYTES && lines.length > 1) {
     lines.pop();
     text = lines.join("\n");
   }

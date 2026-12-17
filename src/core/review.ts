@@ -183,20 +183,13 @@ export function prepare(
       selectLearningsForDiff(learnings, batch.request.diff),
     );
   }
-  // Surface high-risk gaps first in the Coverage skipped list.
-  if (highRiskSkippedPaths.size) {
+  // Prefer high-risk file gaps in the Coverage list; do not invent entries for
+  // hunk-budget skips (those are counted via skippedHunks + highRiskSkipped).
+  if (highRiskSkippedPaths.size && skipped.length) {
     const prioritized: SkippedFile[] = [];
     const rest: SkippedFile[] = [];
     for (const entry of skipped) {
       (highRiskSkippedPaths.has(entry.path) ? prioritized : rest).push(entry);
-    }
-    for (const path of highRiskSkippedPaths) {
-      if (
-        !prioritized.some((s) => s.path === path) &&
-        !rest.some((s) => s.path === path)
-      ) {
-        prioritized.push({ path, reason: "truncated" });
-      }
     }
     skipped.length = 0;
     skipped.push(...prioritized, ...rest);

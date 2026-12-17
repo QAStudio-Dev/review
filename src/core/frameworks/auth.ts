@@ -11,14 +11,15 @@ export function isAuthRelated(path: string): boolean {
     return true;
   }
   return (
-    /(^|\/)(auth|sessions?|authorization|api-auth|csrf|oidc|oauth|totp)(\/|\.|$)/.test(
+    /(^|\/)(auth|sessions?|authorization|api-auth|api-keys?|csrf|oidc|oauth|totp)(\/|\.|$)/.test(
       normalized,
     ) ||
-    /\/(require-?auth|require-?csrf|require-?api-auth)/.test(normalized) ||
+    /(^|\/)(require-?auth|require-?csrf|require-?api-auth)/.test(normalized) ||
     normalized.includes("/lib/server/auth") ||
     normalized.includes("/lib/server/session") ||
     normalized.includes("/lib/server/authorization") ||
     normalized.includes("/lib/server/api-auth") ||
+    normalized.includes("/lib/server/api-key") ||
     normalized.includes("/lib/server/oidc") ||
     normalized.includes("/lib/server/encryption")
   );

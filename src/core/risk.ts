@@ -1,51 +1,46 @@
+import { isAuthRelated } from "./frameworks/auth.js";
+
 /**
  * Relative risk for batch prioritization when maxRequests / maxInputBytes
  * force Partial coverage. Higher scores enter batches first.
+ *
+ * Ordinary source defaults above docs/config so truncation does not prefer
+ * README.md over application code.
  */
 export function pathRisk(path: string): number {
   const normalized = path.replace(/\\/g, "/").toLowerCase();
   const base = normalized.split("/").pop() ?? normalized;
-  let score = 0;
+  let score = 20;
 
   if (
     base === "schema.prisma" ||
-    normalized.includes("/prisma/migrations/") ||
     /(^|\/)prisma\//.test(normalized)
   ) {
     score = Math.max(score, 100);
   }
 
-  if (
-    base === "hooks.server.ts" ||
-    base === "hooks.server.js" ||
-    /(^|\/)(auth|sessions?|authorization|api-auth|csrf|oidc|oauth|totp)(\/|\.|$)/.test(
-      normalized,
-    ) ||
-    normalized.includes("/lib/server/auth") ||
-    normalized.includes("/lib/server/session") ||
-    normalized.includes("/lib/server/authorization") ||
-    normalized.includes("/lib/server/api-auth") ||
-    normalized.includes("/lib/server/oidc") ||
-    normalized.includes("/lib/server/encryption")
-  ) {
+  if (isAuthRelated(path)) {
     score = Math.max(score, 90);
   }
 
   if (
-    normalized.includes("/src/api/") ||
-    normalized.includes("/routes/api/") ||
-    /\/\+server\./.test(normalized)
+    /(^|\/)src\/api\//.test(normalized) ||
+    /(^|\/)routes\/api\//.test(normalized) ||
+    /(^|\/)app\/api\//.test(normalized) ||
+    /(^|\/)pages\/api\//.test(normalized) ||
+    /(^|\/)\+server\./.test(normalized)
   ) {
     score = Math.max(score, 80);
   }
 
   if (
-    normalized.includes("api-client") ||
-    normalized.includes("/reporter") ||
-    /\/(plugin|api_client)\.py$/.test(normalized) ||
-    normalized.includes("mcp-server") ||
+    /(^|\/)api-client(\.|$)/.test(normalized) ||
+    /(^|\/)reporter(\/|$)/.test(normalized) ||
+    /(^|\/)(plugin|api_client)\.py$/.test(normalized) ||
+    /(^|\/)mcp(-server)?(\/|$)/.test(normalized) ||
     (base === "index.ts" &&
-      (normalized.includes("/reporter") || normalized.includes("/mcp")))
+      (/(^|\/)reporter(\/|$)/.test(normalized) ||
+        /(^|\/)mcp(\/|$)/.test(normalized)))
   ) {
     score = Math.max(score, 70);
   }
@@ -60,10 +55,11 @@ export function pathRisk(path: string): number {
 
   if (
     /\.(md|txt|json|ya?ml|lock)$/.test(base) ||
-    normalized.includes("/docs/") ||
-    normalized.includes("/.github/")
+    /(^|\/)docs\//.test(normalized) ||
+    /(^|\/)\.github\//.test(normalized)
   ) {
-    score = Math.max(score, 10);
+    // Below the default source score so docs do not crowd out code.
+    score = Math.min(score, 5);
   }
 
   return score;

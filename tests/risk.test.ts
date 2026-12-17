@@ -8,8 +8,17 @@ test("scores auth schema and API paths above docs", () => {
   assert.ok(pathRisk("prisma/schema.prisma") > pathRisk("README.md"));
   assert.ok(pathRisk("src/lib/server/sessions.ts") > pathRisk("docs/guide.md"));
   assert.ok(pathRisk("src/routes/api/x/+server.ts") >= 80);
+  assert.ok(pathRisk("src/api/users.ts") >= 80);
+  assert.ok(pathRisk("app/api/users/route.ts") >= 80);
+  assert.ok(pathRisk("src/lib/utils.ts") > pathRisk("README.md"));
   assert.equal(isHighRiskPath("prisma/schema.prisma"), true);
   assert.equal(isHighRiskPath("README.md"), false); // pragma: allowlist secret
+});
+
+test("auth risk includes hooks.client and require-csrf paths", () => {
+  assert.ok(pathRisk("src/hooks.client.ts") >= 90);
+  assert.ok(pathRisk("src/lib/server/require-csrf.ts") >= 90);
+  assert.ok(pathRisk("src/lib/server/api-keys.ts") >= 90);
 });
 
 test("orderByRisk keeps higher-risk files first", () => {
@@ -20,7 +29,7 @@ test("orderByRisk keeps higher-risk files first", () => {
   ]);
   assert.deepEqual(
     ordered.map((f) => f.path),
-    ["prisma/schema.prisma", "README.md", "src/lib/utils.ts"],
+    ["prisma/schema.prisma", "src/lib/utils.ts", "README.md"],
   );
 });
 
@@ -49,7 +58,7 @@ test("prepare reviews high-risk hunks before low-risk when budget truncates", ()
   assert.ok(plan.coverage.skippedHunks >= 1);
 });
 
-test("prepare records highRiskSkipped when a high-risk hunk is over budget", () => {
+test("prepare records highRiskSkipped without inventing skipped-file rows", () => {
   const huge = fromDiff(`--- a/src/lib/server/sessions.ts
 +++ b/src/lib/server/sessions.ts
 @@ -1,1 +1,1 @@
@@ -63,4 +72,6 @@ test("prepare records highRiskSkipped when a high-risk hunk is over budget", () 
   });
   assert.equal(plan.batches.length, 0);
   assert.ok((plan.coverage.highRiskSkipped ?? 0) >= 1);
+  assert.equal(plan.coverage.skippedFiles, 0);
+  assert.equal(plan.coverage.skipped.length, 0);
 });

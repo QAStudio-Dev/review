@@ -36,7 +36,9 @@ test("detects Prisma and auth path shapes", () => {
   assert.equal(isPrismaRelated("src/lib/server/db.ts"), no);
   assert.equal(isAuthRelated("src/lib/server/sessions.ts"), yes);
   assert.equal(isAuthRelated("src/lib/server/api-auth.ts"), yes);
+  assert.equal(isAuthRelated("src/lib/server/api-keys.ts"), yes);
   assert.equal(isAuthRelated("src/hooks.server.ts"), yes);
+  assert.equal(isAuthRelated("src/hooks.client.ts"), yes);
   assert.equal(isAuthRelated("src/lib/server/oidc/provider.ts"), yes);
   assert.equal(isAuthRelated("src/lib/server/db.ts"), no);
 });

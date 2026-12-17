@@ -8,10 +8,27 @@ import {
 
 test("parses same-repo issue numbers in order without duplicates", () => {
   assert.deepEqual(
-    issueNumbersFromText("Fix #12 and #12 again", "Also see #3 and owner/repo#9"),
+    issueNumbersFromText(["Fix #12 and #12 again", "Also see #3 and owner/repo#9"]),
     [12, 3],
   );
-  assert.deepEqual(issueNumbersFromText("no refs here"), []);
+  assert.deepEqual(issueNumbersFromText(["no refs here"]), []);
+});
+
+test("parses same-repository issue URLs", () => {
+  assert.deepEqual(
+    issueNumbersFromText(
+      ["Fixes https://github.com/QAStudio-Dev/review/issues/42 and #7"],
+      { repository: "QAStudio-Dev/review" },
+    ),
+    [42, 7],
+  );
+  assert.deepEqual(
+    issueNumbersFromText(
+      ["See https://github.com/other/repo/issues/99"],
+      { repository: "QAStudio-Dev/review" },
+    ),
+    [],
+  );
 });
 
 test("formatPullContext includes title body and linked issues", () => {
