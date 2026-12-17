@@ -16,9 +16,12 @@ import {
 
 const head = "a".repeat(40);
 
-test("loading indicator embeds an animated gif", () => {
+test("loading indicator embeds theme-aware progress SVGs", () => {
   const a = loadingIndicator(0);
-  assert.match(a, /progress-wave\.gif/);
+  assert.match(a, /qa-progress-bar-light\.svg/);
+  assert.match(a, /qa-progress-bar-dark\.svg/);
+  assert.match(a, /prefers-color-scheme: dark/);
+  assert.match(a, /<picture>/);
   assert.match(a, /<img /);
   assert.doesNotMatch(a, /%/);
 });
@@ -36,7 +39,9 @@ test("progress marker prefix matches across head SHAs", () => {
 test("formats sticky progress bodies with marker and phases", () => {
   const loading = formatProgressBody({ head, phase: "loading", files: 3 });
   assert.match(loading, /Code review · Gathering the diff/);
-  assert.match(loading, /progress-wave\.gif/);
+  assert.match(loading, /qa-progress-bar-light\.svg/);
+  assert.match(loading, /qa-progress-bar-dark\.svg/);
+  assert.match(loading, /prefers-color-scheme: dark/);
   assert.match(loading, /\[!NOTE\]/);
   assert.match(loading, new RegExp(QA_STUDIO_WORDMARK_URL.replace(/\./g, "\\.")));
   assert.match(
@@ -72,12 +77,12 @@ test("formats sticky progress bodies with marker and phases", () => {
   assert.match(batch, /1m 20s/);
   assert.match(batch, /Reviewing 3 files/);
   assert.match(batch, /1 large section skipped/);
-  assert.match(batch, /progress-wave\.gif/);
+  assert.match(batch, /qa-progress-bar-light\.svg/);
 
   const failed = formatProgressBody({ head, phase: "failed" });
   assert.match(failed, /Hit a snag/);
   assert.match(failed, /\[!CAUTION\]/);
-  assert.doesNotMatch(failed, /progress-wave\.gif/);
+  assert.doesNotMatch(failed, /qa-progress-bar/);
 
   const validate = formatProgressBody({ head, phase: "validate" });
   assert.match(validate, /Checking the findings/);
