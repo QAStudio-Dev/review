@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.13 - 2026-12-17
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@3e2c16773d9cd4287131c5088b060bad144f385a
+```
+
+Action steps inside the reusable workflow are pinned to `b6d54f15ffc1c22eb8a62b5d6de5786e9c828acc`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- fix(review): parse published markers with mergeConfidence
+- feat(review): render categorized What changed bullets
+
 ## v0.1.12 - 2026-12-17
 
 ## Upgrade
