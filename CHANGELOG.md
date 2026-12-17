@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.1.12 - 2026-12-17
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@c54859518088436b7a279b2c7e9096138e2232ba
+```
+
+Action steps inside the reusable workflow are pinned to `be6b222decf35dd5ec7f16234152e731686b562d`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- Replace PR progress GIF with theme-aware QA bar SVGs
+
 ## v0.1.11 - 2026-12-17
 
 ## Upgrade
