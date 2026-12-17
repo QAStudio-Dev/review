@@ -36,14 +36,15 @@ test("extracts review data marker payloads", () => {
       summary: "Earlier",
       findings: [bug],
       unplaced: [],
+      mergeConfidence: { risk: "medium", readiness: "caution" },
     }),
   ).toString("base64");
   const body = `## Review\n\n${reviewDataMarker(payload)}`;
   const data = extractReviewData(body);
   assert.deepEqual(data?.summary, {
     changes: [{ category: "other", text: "Earlier" }],
-    tests: "Unknown",
-    residualRisk: "Earlier",
+    tests: "Not recorded",
+    residualRisk: "Not recorded",
   });
   assert.deepEqual(priorFindingsFromData(data), [bug]);
   assert.equal(extractReviewData("no marker"), null);
@@ -56,10 +57,32 @@ test("extracts structured summary payloads", () => {
       summary: structured,
       findings: [bug],
       unplaced: [],
+      mergeConfidence: { risk: "low", readiness: "ready" },
     }),
   ).toString("base64");
   const data = extractReviewData(`## Review\n\n${reviewDataMarker(payload)}`);
   assert.deepEqual(data?.summary, structured);
+});
+
+test("coerces long legacy prose into chunked changes", () => {
+  const prose = "word ".repeat(80).trim(); // ~400 chars
+  const payload = Buffer.from(
+    JSON.stringify({
+      summary: prose,
+      findings: [],
+      unplaced: [],
+      mergeConfidence: { risk: "low", readiness: "ready" },
+    }),
+  ).toString("base64");
+  const data = extractReviewData(`## Review\n\n${reviewDataMarker(payload)}`);
+  assert.ok(data?.summary);
+  assert.ok((data?.summary?.changes.length ?? 0) >= 2);
+  assert.equal(data?.summary?.tests, "Not recorded");
+  assert.equal(data?.summary?.residualRisk, "Not recorded");
+  assert.equal(
+    data?.summary?.changes.map((c) => c.text).join(""),
+    prose.slice(0, 200 * (data?.summary?.changes.length ?? 0)),
+  );
 });
 
 test("carry-forward keeps open placeable priors and drops resolved or unplaceable", () => {

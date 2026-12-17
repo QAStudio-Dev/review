@@ -83,7 +83,7 @@ export function mergeSummaries(values: Summary[]): Summary {
       const key = `${item.category}\0${item.text.toLowerCase().replace(/\s+/g, " ")}`;
       if (seen.has(key) || changes.length >= 12) continue;
       seen.add(key);
-      changes.push(item);
+      changes.push({ category: item.category, text: item.text });
     }
     const testNote = value.tests.trim();
     if (testNote && !tests.includes(testNote)) tests.push(testNote);
@@ -107,14 +107,26 @@ export function coerceSummary(raw: unknown): Summary | undefined {
   if (typeof raw === "string") {
     const text = raw.trim().replace(/\s+/g, " ");
     if (!text) return undefined;
+    const changes: ChangeItem[] = [];
+    for (let i = 0; i < text.length && changes.length < 12; i += 200) {
+      changes.push({ category: "other", text: text.slice(i, i + 200) });
+    }
     return {
-      changes: [{ category: "other", text: text.slice(0, 200) }],
-      tests: "Unknown",
-      residualRisk: text.slice(0, 300),
+      changes,
+      tests: "Not recorded",
+      residualRisk: "Not recorded",
     };
   }
   const parsed = summary.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
+  if (!parsed.success) return undefined;
+  return {
+    changes: parsed.data.changes.map((item) => ({
+      category: item.category,
+      text: item.text,
+    })),
+    tests: parsed.data.tests,
+    residualRisk: parsed.data.residualRisk,
+  };
 }
 
 const config = z.strictObject({

@@ -12,7 +12,9 @@ import type { Plan, Report } from "./review.js";
 
 export const MAX_PRIOR_PROMPT_BYTES = 4096;
 
-const reviewData = z.strictObject({
+// z.object strips unknown keys (e.g. mergeConfidence from publish) instead of
+// rejecting the whole marker payload the way strictObject would.
+const reviewData = z.object({
   summary: z.union([summary, z.string()]).optional(),
   findings: z.array(finding).max(20).default([]),
   unplaced: z.array(finding).max(20).default([]),
