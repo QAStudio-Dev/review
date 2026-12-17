@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.1.11 - 2026-12-17
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@6c901e0268961dc654e4de857838d8278844626d
+```
+
+Action steps inside the reusable workflow are pinned to `0226a61ddd5b917fc9380b0cb6bf11e9ffc58a7e`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- chore: rebuild committed dist bundles after risk/context fixes
+- fix: align risk path segments and mixed issue-ref order
+- fix: address review feedback on risk scoring and issue context
+- feat: stronger multi-repo reviews via packs, context, and risk batching
+
 ## v0.1.10 - 2026-12-16
 
 ## Upgrade
