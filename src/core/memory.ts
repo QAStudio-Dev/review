@@ -1,16 +1,32 @@
 import { z } from "zod";
-import { finding, priorities, type Config, type Finding } from "./contract.js";
+import {
+  coerceSummary,
+  finding,
+  priorities,
+  summary,
+  type Config,
+  type Finding,
+  type Summary,
+} from "./contract.js";
 import type { Plan, Report } from "./review.js";
 
 export const MAX_PRIOR_PROMPT_BYTES = 4096;
 
-const reviewData = z.strictObject({
-  summary: z.string().optional(),
+// z.object strips unknown keys (e.g. mergeConfidence from publish) instead of
+// rejecting the whole marker payload the way strictObject would.
+const reviewData = z.object({
+  summary: z.union([summary, z.string()]).optional(),
   findings: z.array(finding).max(20).default([]),
   unplaced: z.array(finding).max(20).default([]),
 });
 
-export function extractReviewData(body: string | null) {
+export type ReviewData = {
+  summary?: Summary;
+  findings: Finding[];
+  unplaced: Finding[];
+};
+
+export function extractReviewData(body: string | null): ReviewData | null {
   if (!body) return null;
   const match = body.match(/<!-- qa-studio-review-data:([A-Za-z0-9+/=]+) -->/);
   if (!match) return null;
@@ -18,15 +34,18 @@ export function extractReviewData(body: string | null) {
     const parsed = reviewData.safeParse(
       JSON.parse(Buffer.from(match[1]!, "base64").toString()),
     );
-    return parsed.success ? parsed.data : null;
+    if (!parsed.success) return null;
+    return {
+      summary: coerceSummary(parsed.data.summary),
+      findings: parsed.data.findings,
+      unplaced: parsed.data.unplaced,
+    };
   } catch {
     return null;
   }
 }
 
-export function priorFindingsFromData(
-  data: z.infer<typeof reviewData> | null,
-): Finding[] {
+export function priorFindingsFromData(data: ReviewData | null): Finding[] {
   if (!data) return [];
   return [...data.findings, ...data.unplaced].slice(0, 20);
 }
@@ -107,7 +126,7 @@ export function carryForward(
   }
 
   return {
-    summary: report.summary.slice(0, 1800),
+    summary: report.summary,
     findings,
     unplaced,
   };

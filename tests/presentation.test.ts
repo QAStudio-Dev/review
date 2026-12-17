@@ -8,12 +8,14 @@ import {
   coverageLine,
   coverageSection,
   findingComment,
+  formatChangelog,
   formatReviewBody,
   plain,
   loadingIndicator,
   reviewHeadline,
   reviewStatus,
 } from "../src/github/presentation.js";
+import { summaryFixture } from "./summary-fixture.js";
 
 test("brand header uses the full wordmark with GitHub color scheme", () => {
   const header = brandHeader();
@@ -37,7 +39,7 @@ test("code spans keep path punctuation without markdown escapes", () => {
   assert.equal(codeSpan("price.ts"), "`price.ts`");
   assert.equal(codeSpan("a`b"), "`` a`b ``");
   const body = formatReviewBody({
-    summary: "x",
+    summary: summaryFixture("x"),
     findings: [],
     unplaced: [
       {
@@ -74,10 +76,36 @@ test("finding comments use severity color and clear sections", () => {
   assert.match(body, /Suggested fix/);
 });
 
+test("formatChangelog renders categorized bullets without escaping markers", () => {
+  const markdown = formatChangelog(
+    summaryFixture("Touches pricing", {
+      changes: [
+        { category: "feature", text: "Adds pricing preview" },
+        { category: "bugfix", text: "Fixes @admin mention leak" },
+        { category: "performance", text: "Caches discount lookup" },
+      ],
+      tests: "Tests cover the discount helper.",
+      residualRisk: "Config defaults.",
+    }),
+  );
+  assert.match(markdown, /\*\*New features\*\*\n- Adds pricing preview/);
+  assert.match(markdown, /\*\*Bug fixes\*\*\n- Fixes @\u200badmin mention leak/);
+  assert.match(markdown, /\*\*Performance\*\*\n- Caches discount lookup/);
+  assert.match(
+    markdown,
+    /\*\*Tests\*\*\n- Tests cover the discount helper\\\./,
+  );
+  assert.match(markdown, /\*\*Residual risk\*\*\n- Config defaults\\\./);
+  assert.doesNotMatch(markdown, /\\-/);
+});
+
 test("ignored-only paths are Advisory, not Partial, with plain skipped list", () => {
   const body = formatReviewBody({
-    summary:
-      "Touches pricing. Tests cover the discount helper. Residual risk is config defaults.",
+    summary: summaryFixture("Touches pricing", {
+      changes: [{ category: "other", text: "Touches pricing" }],
+      tests: "Tests cover the discount helper.",
+      residualRisk: "Config defaults.",
+    }),
     findings: [
       {
         path: "price.ts",
@@ -105,7 +133,7 @@ test("ignored-only paths are Advisory, not Partial, with plain skipped list", ()
   assert.match(body, /\[!CAUTION\]/);
   assert.match(body, /\| Reviewed \| Skipped \| Findings \|/);
   assert.match(body, /### What changed/);
-  assert.match(body, /Touches pricing/);
+  assert.match(body, /\*\*Other\*\*\n- Touches pricing/);
   assert.match(body, /Skipped files \(1\)/);
   assert.match(body, /dist\/action\.mjs/);
   assert.doesNotMatch(body, /marks coverage incomplete/);
@@ -179,7 +207,11 @@ test("ignored-only paths are Advisory, not Partial, with plain skipped list", ()
   assert.doesNotMatch(loadingIndicator(0), /%/);
 
   const clean = formatReviewBody({
-    summary: "Safe rename. Tests unchanged. Low residual risk.",
+    summary: summaryFixture("Safe rename", {
+      changes: [{ category: "refactor", text: "Safe rename" }],
+      tests: "Tests unchanged.",
+      residualRisk: "Low residual risk.",
+    }),
     findings: [],
     unplaced: [],
     coverage: {
@@ -207,7 +239,7 @@ test("ignored-only paths are Advisory, not Partial, with plain skipped list", ()
 
 test("true coverage gaps still mark Partial", () => {
   const body = formatReviewBody({
-    summary: "Partial read of a large diff.",
+    summary: summaryFixture("Partial read of a large diff."),
     findings: [],
     unplaced: [],
     coverage: {

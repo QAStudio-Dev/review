@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readConfig, type Finding } from "../src/core/contract.js";
+import { summaryFixture } from "./summary-fixture.js";
 import {
   describeResponseShape,
   describeRepairs,
@@ -106,7 +107,7 @@ test("formatZodIssues reports codes and paths without rejected values", () => {
 
 test("normalize strips extras and coerces common enum/type drift", () => {
   const { value, repairs } = normalizeReviewResponse({
-    summary: "ok",
+    summary: summaryFixture("ok"),
     findings: [
       {
         path: "a.ts",
@@ -123,7 +124,7 @@ test("normalize strips extras and coerces common enum/type drift", () => {
     thinking: "nope",
   });
   assert.deepEqual(value, {
-    summary: "ok",
+    summary: summaryFixture("ok"),
     findings: [
       {
         path: "a.ts",
@@ -182,6 +183,8 @@ test("prompt asks for a filled instance and includes an empty-findings example",
   assert.match(text, /never echo the schema document/);
   assert.match(text, /"findings":\[]/);
   assert.match(text, /"resolved":\[]/);
+  assert.match(text, /summary\.changes/);
+  assert.match(text, /"category":"refactor"/);
 });
 
 test("analyze retries once after JSON Schema echo then succeeds", async () => {
@@ -206,7 +209,7 @@ test("analyze retries once after JSON Schema echo then succeeds", async () => {
       if (calls === 1) return reviewJsonSchema;
       assert.ok(request.guidance.includes(SCHEMA_ECHO_RETRY_NUDGE));
       return {
-        summary: "Recovered after schema echo",
+        summary: summaryFixture("Recovered after schema echo"),
         findings: [bug],
         resolved: [],
       };
@@ -240,7 +243,7 @@ test("analyze recovers after normalize and logs diagnostics on hard failure", as
   };
   try {
     const recovered = await analyze(plan, config, async () => ({
-      summary: "Recoverable",
+      summary: summaryFixture("Recoverable"),
       findings: [
         { ...bug, line: "1", side: "right", severity: "Medium", note: 1 },
       ],

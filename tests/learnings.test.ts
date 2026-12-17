@@ -214,7 +214,16 @@ test("false-positive learning keeps a distinct real bug in the report", async ()
     assert.match(request.learnings, /billing-zero-or/);
     // Model obeys the learning: omit the known false positive, keep the real bug. // pragma: allowlist secret
     return {
-      summary: "One real issue; known false positive suppressed by learnings.", // pragma: allowlist secret
+      summary: {
+        changes: [
+          {
+            category: "other",
+            text: "One real issue; known false positive suppressed by learnings.", // pragma: allowlist secret
+          },
+        ],
+        tests: "No tests in this diff.",
+        residualRisk: "Limited residual risk.",
+      }, // pragma: allowlist secret
       findings: [real],
     };
   });
@@ -245,7 +254,11 @@ test("oversized or invalid learnings never abort prepare/analyze", async () => {
     invalid,
   );
   const report = await analyze(plan, readConfig(), async () => ({
-    summary: "Change",
+    summary: {
+      changes: [{ category: "other", text: "Change" }],
+      tests: "No tests in this diff.",
+      residualRisk: "Limited residual risk.",
+    },
     findings: [],
   }));
   assert.equal(report.findings.length, 0);

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { summaryFixture } from "./summary-fixture.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { execFile } from "node:child_process";
@@ -136,7 +137,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
           {
             message: {
               content: JSON.stringify({
-                summary: "Test",
+                summary: summaryFixture("Test"),
                 findings: fixture.expected,
               }),
             },
@@ -327,7 +328,7 @@ test("re-review uses prior findings and incremental compare; missing prior SHA f
           {
             message: {
               content: JSON.stringify({
-                summary: "Incremental pass",
+                summary: summaryFixture("Incremental pass"),
                 findings: [],
                 resolved: [1],
               }),

@@ -1,3 +1,4 @@
+import { flattenSummary } from "../core/contract.js";
 import {
   applyCuratorChanges,
   curatorPrompt,
@@ -5,7 +6,7 @@ import {
   curatorSchema,
   type Learning,
 } from "../core/learnings.js";
-import { extractReviewData } from "../core/memory.js";
+import { extractReviewData, type ReviewData } from "../core/memory.js";
 import type { createJsonAdapter } from "../adapters.js";
 import { formatActionError } from "../adapters.js";
 import {
@@ -18,11 +19,7 @@ const CURATOR_SCHEMA_ECHO_NUDGE =
   "CRITICAL: Reply with one filled curator instance that has string summary and changes array. Do not return the JSON Schema document or keys like $schema, type, properties, required, or additionalProperties.";
 
 function findingsText(
-  data: {
-    summary?: string;
-    findings?: unknown[];
-    unplaced?: unknown[];
-  } | null,
+  data: ReviewData | null,
   comments: { path: string; line: number | null; body: string }[],
 ) {
   if (data?.findings || data?.unplaced) {
@@ -67,7 +64,9 @@ export async function learn(
 
   console.log("Learnings: calling curator…");
   const promptText = curatorPrompt({
-    reviewSummary: data?.summary ?? review.body ?? "",
+    reviewSummary: data?.summary
+      ? flattenSummary(data.summary)
+      : (review.body ?? ""),
     findings: findingsText(data, comments),
     existing,
     paths,

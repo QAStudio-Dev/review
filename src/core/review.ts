@@ -5,12 +5,15 @@ import picomatch from "picomatch";
 import { z } from "zod";
 import {
   finding,
+  mergeSummaries,
   priorities,
   response,
+  summary,
   type Adapter,
   type Config,
   type Finding,
   type Request,
+  type Summary,
 } from "./contract.js";
 import {
   formatLearningsBlock,
@@ -32,7 +35,7 @@ import {
 
 /** Appended once when the model returns a JSON Schema document instead of a review. */
 export const SCHEMA_ECHO_RETRY_NUDGE =
-  "CRITICAL: Reply with one filled review instance object that has string summary, findings array, and resolved array. Do not return the JSON Schema document or keys like $schema, type, properties, required, or additionalProperties.";
+  "CRITICAL: Reply with one filled review instance object that has summary object (changes/tests/residualRisk), findings array, and resolved array. Do not return the JSON Schema document or keys like $schema, type, properties, required, or additionalProperties.";
 
 // parse-diff is CJS. esbuild bundles the default import; under tsx the same
 // import can be an empty object, so fall back to createRequire for source tests.
@@ -212,7 +215,7 @@ export function prepare(
 export type Plan = ReturnType<typeof prepare>;
 
 export const reportSchema = z.strictObject({
-  summary: z.string().max(1800),
+  summary,
   findings: z.array(finding).max(20),
   unplaced: z.array(finding).max(20),
 });
@@ -282,7 +285,7 @@ export async function analyze(
   onProgress?: (event: ProgressEvent) => void | Promise<void>,
   memory?: { prior: Finding[]; publishPlan: Plan },
 ): Promise<Report> {
-  const summaries = new Set<string>();
+  const summaries: Summary[] = [];
   const candidates: { finding: Finding; placed: boolean }[] = [];
   const resolved = new Set<number>();
   const total = plan.batches.length;
@@ -308,7 +311,7 @@ export async function analyze(
     }
     const batch = parsed.data;
     await onProgress?.({ type: "batch_end", index: i + 1, total });
-    summaries.add(batch.summary);
+    summaries.push(batch.summary);
     for (const index of batch.resolved) resolved.add(index);
     for (const f of batch.findings) {
       if (rank(f) >= priorities.indexOf(config.minSeverity)) {
@@ -318,7 +321,7 @@ export async function analyze(
   }
   await onProgress?.({ type: "validate", total });
   const report: Report = {
-    summary: [...summaries].join(" ").slice(0, 1800),
+    summary: mergeSummaries(summaries),
     findings: [],
     unplaced: [],
   };

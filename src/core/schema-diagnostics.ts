@@ -132,6 +132,9 @@ export function looksLikeJsonSchemaEcho(raw: unknown): boolean {
   if (meta.length < 2) return false; // pragma: allowlist secret
   const hasInstance =
     typeof obj.summary === "string" ||
+    (obj.summary !== null &&
+      typeof obj.summary === "object" &&
+      !Array.isArray(obj.summary)) ||
     Array.isArray(obj.findings) ||
     Array.isArray(obj.changes);
   return !hasInstance;
@@ -239,7 +242,39 @@ export function normalizeReviewResponse(raw: unknown): {
     });
   }
 
-  if ("summary" in next) next.summary = clipString(next.summary, 600);
+  if ("summary" in next) {
+    const summaryObj = asRecord(next.summary);
+    if (summaryObj) {
+      const cleaned: Record<string, unknown> = {};
+      if ("changes" in summaryObj) {
+        if (Array.isArray(summaryObj.changes)) {
+          cleaned.changes = summaryObj.changes.map((item) => {
+            const change = asRecord(item);
+            if (!change) return item;
+            return {
+              ...change,
+              text: clipString(change.text, 200),
+            };
+          });
+        } else {
+          cleaned.changes = summaryObj.changes;
+        }
+      }
+      if ("tests" in summaryObj)
+        cleaned.tests = clipString(summaryObj.tests, 200);
+      if ("residualRisk" in summaryObj)
+        cleaned.residualRisk = clipString(summaryObj.residualRisk, 300);
+      const extras = Object.keys(summaryObj).filter(
+        (k) => !["changes", "tests", "residualRisk"].includes(k),
+      );
+      if (extras.length)
+        repairs.strippedKeys.push(...extras.map((k) => `summary.${k}`));
+      next.summary = cleaned;
+    } else if (typeof next.summary === "string") {
+      // Leave legacy strings alone; safeParse will fail and surface the shape.
+      next.summary = clipString(next.summary, 600);
+    }
+  }
 
   return { value: next, repairs };
 }

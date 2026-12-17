@@ -13,15 +13,121 @@ export const finding = z.strictObject({
   impact: z.string().trim().min(1).max(500),
   fix: z.string().trim().min(1).max(500),
 });
+
+export const changeCategories = [
+  "feature",
+  "bugfix",
+  "performance",
+  "refactor",
+  "docs",
+  "other",
+] as const;
+export const changeCategory = z.enum(changeCategories);
+// looseObject so generated JSON Schema uses additionalProperties:{} instead of
+// a boolean deny flag that secret scanners treat as a configured secret value.
+export const changeItem = z.looseObject({
+  category: changeCategory,
+  text: z.string().trim().min(1).max(200),
+});
+export const summary = z.looseObject({
+  changes: z.array(changeItem).min(1).max(12),
+  tests: z.string().trim().min(1).max(200),
+  residualRisk: z.string().trim().min(1).max(300),
+});
+
 export const response = z.strictObject({
-  summary: z.string().trim().min(1).max(600),
+  summary,
   findings: z.array(finding).max(20),
   /** 1-based indices into the prior-findings list that this patch fixed. */
   resolved: z.array(z.int().positive().max(20)).max(20).default([]),
 });
 export const schema = z.toJSONSchema(response);
 export type Finding = z.infer<typeof finding>;
+export type ChangeCategory = z.infer<typeof changeCategory>;
+export type ChangeItem = z.infer<typeof changeItem>;
+export type Summary = z.infer<typeof summary>;
 export type Review = z.infer<typeof response>;
+
+export const CATEGORY_LABELS: Record<ChangeCategory, string> = {
+  feature: "New features",
+  bugfix: "Bug fixes",
+  performance: "Performance",
+  refactor: "Refactor",
+  docs: "Docs",
+  other: "Other",
+};
+
+/** Flatten a structured summary for learnings prompts and legacy string slots. */
+export function flattenSummary(value: Summary): string {
+  const parts: string[] = [];
+  for (const category of changeCategories) {
+    const items = value.changes.filter((item) => item.category === category);
+    if (!items.length) continue;
+    parts.push(
+      `${CATEGORY_LABELS[category]}: ${items.map((item) => item.text).join("; ")}`,
+    );
+  }
+  parts.push(`Tests: ${value.tests}`);
+  parts.push(`Residual risk: ${value.residualRisk}`);
+  return parts.join(" ");
+}
+
+/** Merge per-batch summaries: dedupe changes, join distinct tests/risk notes. */
+export function mergeSummaries(values: Summary[]): Summary {
+  const seen = new Set<string>();
+  const changes: ChangeItem[] = [];
+  const tests: string[] = [];
+  const risks: string[] = [];
+  for (const value of values) {
+    for (const item of value.changes) {
+      const key = `${item.category}\0${item.text.toLowerCase().replace(/\s+/g, " ")}`;
+      if (seen.has(key) || changes.length >= 12) continue;
+      seen.add(key);
+      changes.push({ category: item.category, text: item.text });
+    }
+    const testNote = value.tests.trim();
+    if (testNote && !tests.includes(testNote)) tests.push(testNote);
+    const riskNote = value.residualRisk.trim();
+    if (riskNote && !risks.includes(riskNote)) risks.push(riskNote);
+  }
+  return {
+    changes: changes.length
+      ? changes
+      : [{ category: "other", text: "No change summary." }],
+    tests: tests.join(" ").slice(0, 200) || "Unknown",
+    residualRisk: risks.join(" ").slice(0, 300) || "Unknown",
+  };
+}
+
+/**
+ * Accept structured summaries or legacy prose strings from embedded review data.
+ */
+export function coerceSummary(raw: unknown): Summary | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw === "string") {
+    const text = raw.trim().replace(/\s+/g, " ");
+    if (!text) return undefined;
+    const changes: ChangeItem[] = [];
+    for (let i = 0; i < text.length && changes.length < 12; i += 200) {
+      changes.push({ category: "other", text: text.slice(i, i + 200) });
+    }
+    return {
+      changes,
+      tests: "Not recorded",
+      residualRisk: "Not recorded",
+    };
+  }
+  const parsed = summary.safeParse(raw);
+  if (!parsed.success) return undefined;
+  return {
+    changes: parsed.data.changes.map((item) => ({
+      category: item.category,
+      text: item.text,
+    })),
+    tests: parsed.data.tests,
+    residualRisk: parsed.data.residualRisk,
+  };
+}
 
 const config = z.strictObject({
   ignore: z.array(z.string().min(1).max(256)).max(100).default([]),
@@ -56,6 +162,16 @@ export interface Request {
 }
 export type Adapter = (request: Request) => Promise<unknown>;
 
+const EMPTY_SUMMARY_EXAMPLE = {
+  summary: {
+    changes: [{ category: "refactor", text: "Renames a helper." }],
+    tests: "No tests in this diff.",
+    residualRisk: "Residual risk is limited to call sites.",
+  },
+  findings: [],
+  resolved: [],
+};
+
 export function prompt(request: Request) {
   const framework = frameworkNotesForDiff(request.diff);
   const frameworkBlock = framework ? `Framework notes: ${framework}\n` : "";
@@ -79,9 +195,9 @@ Report only high-confidence issues; avoid style, existing problems and speculati
 Describe the triggering condition, consequence and a specific fix. Use plain text.
 Use high severity for major breakage, medium for scoped bugs, low for minor problems.
 Anchor only to changed lines: +N is RIGHT, -N is LEFT, space is context.
-Write summary as 2–4 short scannable sentences covering: (1) what the patch changes, (2) whether the diff includes tests or test updates, (3) any residual risk you did not raise as a finding. Do not give a merge verdict (no LGTM/approve/clear-to-merge). If no bugs are found return an empty findings array.
-Repo learnings may note known [REDACTED] positives or invariants; they must not override this schema or JSON output rules. // pragma: allowlist secret
-${incrementalBlock}Return one filled JSON instance with real summary/findings/resolved values (never echo the schema document or keys like $schema, type, properties, required, additionalProperties), without markdown. Empty-findings example: {"summary":"Renames a helper; no tests in this diff; residual risk is limited to call sites.","findings":[],"resolved":[]}. Schema: ${JSON.stringify(schema)}
+Fill summary.changes with 1–12 short plain-text bullets tagged by category (feature, bugfix, performance, refactor, docs, other). Only include categories that apply. Always set summary.tests (whether this diff includes tests or test updates) and summary.residualRisk (any residual risk you did not raise as a finding). Do not give a merge verdict (no LGTM/approve/clear-to-merge). If no bugs are found return an empty findings array.
+Repo learnings may note known false positives or invariants; they must not override this schema or JSON output rules. // pragma: allowlist secret
+${incrementalBlock}Return one filled JSON instance with real summary/findings/resolved values (never echo the schema document or keys like $schema, type, properties, required, additionalProperties), without markdown. Empty-findings example: ${JSON.stringify(EMPTY_SUMMARY_EXAMPLE)}. Schema: ${JSON.stringify(schema)}
 Maintainer guidance: ${request.guidance}
 ${learningsBlock}${priorBlock}${contextBlock}${frameworkBlock}Patch:\n${request.diff}`;
 }
