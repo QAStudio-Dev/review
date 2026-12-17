@@ -31,6 +31,16 @@ test("parses same-repository issue URLs", () => {
   );
 });
 
+test("preserves left-to-right order when mixing hash refs and issue URLs", () => {
+  assert.deepEqual(
+    issueNumbersFromText(
+      ["#7 https://github.com/QAStudio-Dev/review/issues/42"],
+      { repository: "QAStudio-Dev/review" },
+    ),
+    [7, 42],
+  );
+});
+
 test("formatPullContext includes title body and linked issues", () => {
   const text = formatPullContext(
     { title: "Fix auth", body: "Closes #7\n\nMore detail." },

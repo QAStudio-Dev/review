@@ -34,13 +34,10 @@ export function pathRisk(path: string): number {
   }
 
   if (
-    /(^|\/)api-client(\.|$)/.test(normalized) ||
-    /(^|\/)reporter(\/|$)/.test(normalized) ||
+    /(^|\/)api-client(\/|\.|$)/.test(normalized) ||
+    /(^|\/)reporter(\/|\.|$)/.test(normalized) ||
     /(^|\/)(plugin|api_client)\.py$/.test(normalized) ||
-    /(^|\/)mcp(-server)?(\/|$)/.test(normalized) ||
-    (base === "index.ts" &&
-      (/(^|\/)reporter(\/|$)/.test(normalized) ||
-        /(^|\/)mcp(\/|$)/.test(normalized)))
+    /(^|\/)mcp(-server)?(\/|\.|$)/.test(normalized)
   ) {
     score = Math.max(score, 70);
   }

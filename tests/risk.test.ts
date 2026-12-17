@@ -21,6 +21,13 @@ test("auth risk includes hooks.client and require-csrf paths", () => {
   assert.ok(pathRisk("src/lib/server/api-keys.ts") >= 90);
 });
 
+test("reporter api-client and mcp paths score as high-risk files or packages", () => {
+  assert.ok(pathRisk("packages/api-client/src/index.ts") >= 70);
+  assert.ok(pathRisk("src/reporter.ts") >= 70);
+  assert.ok(pathRisk("src/mcp-server.ts") >= 70);
+  assert.ok(pathRisk("src/mcp/index.ts") >= 70);
+});
+
 test("orderByRisk keeps higher-risk files first", () => {
   const ordered = orderByRisk([
     { path: "README.md" },

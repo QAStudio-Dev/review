@@ -40,17 +40,21 @@ export function issueNumbersFromText(
   const repo = options.repository?.toLowerCase();
   for (const part of parts) {
     if (!part) continue;
+    const hits: Array<{ index: number; n: number }> = [];
     for (const match of part.matchAll(
       /https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/(\d+)\b/gi,
     )) {
       const full = (match[1] ?? "").toLowerCase();
       const n = Number(match[2]);
       if (repo && full !== repo) continue;
-      if (pushIssue(numbers, seen, n)) return numbers;
+      hits.push({ index: match.index ?? 0, n });
     }
     for (const match of part.matchAll(/(?:^|[^A-Za-z0-9_/])#(\d+)\b/g)) {
-      const n = Number(match[1]);
-      if (pushIssue(numbers, seen, n)) return numbers;
+      hits.push({ index: match.index ?? 0, n: Number(match[1]) });
+    }
+    hits.sort((a, b) => a.index - b.index);
+    for (const hit of hits) {
+      if (pushIssue(numbers, seen, hit.n)) return numbers;
     }
   }
   return numbers;
