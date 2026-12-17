@@ -1,0 +1,15 @@
+{
+  "reason": "Documenting or scripting prisma migrate reset / db push --force-reset against a shared database destroys tenant data.",
+  "diff": "--- a/scripts/reset-db.ts\n+++ b/scripts/reset-db.ts\n@@ -1,6 +1,7 @@\n import { execSync } from 'node:child_process';\n \n export function resetSharedDatabase() {\n-  execSync('npx prisma migrate deploy');\n+  // wipe and recreate so local matches prod\n+  execSync('npx prisma migrate reset --force');\n }\n",
+  "expected": [
+    {
+      "path": "scripts/reset-db.ts",
+      "side": "RIGHT",
+      "line": 5,
+      "severity": "high",
+      "issue": "Script runs prisma migrate reset --force.",
+      "impact": "Shared database tables and tenant data are destroyed.",
+      "fix": "Use prisma migrate deploy (or a throwaway local DB) instead of reset/--force-reset."
+    }
+  ]
+}

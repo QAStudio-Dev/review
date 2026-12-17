@@ -20,7 +20,7 @@ The build generates `dist/` and `schemas/review.schema.json`; commit them with s
 
 1. Recreate the behavior in a **synthetic**, minimal unified diff. Remove real identifiers, private code, secrets, logs and customer information. Only submit content you can license under MIT.
 2. Copy a case in [evals/cases](evals/cases). Include the reason, one small diff and the expected comments. Use one comment per expected changed line, medium or high severity. For a false positive use `expected: []`. A pair of nearly identical broken and safe cases is especially useful.
-3. Framework-wide agent pitfalls (for example Svelte 5 reactivity) belong in `src/core/frameworks/*` notes plus matching eval cases, not only in a consuming repo's `guidance`.
+3. Framework-wide agent pitfalls (for example Svelte 5 reactivity, Prisma reset, auth/CSRF) belong in `src/core/frameworks/*` packs plus matching eval cases, not only in a consuming repo's `guidance`. Register new packs from `src/core/frameworks/index.ts`.
 4. Run `npm run eval`. Offline replay feeds the expected answers through policy and placement, not a model. Check that paths and sides match and nothing is skipped.
 5. Open a PR explaining the behavior, expected fix and test results. Keep changes to prompts, adapters or filters focused. See [adding an agent](docs/adding-an-agent.md).
 

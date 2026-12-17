@@ -1,0 +1,10 @@
+# Optional extras beyond built-in Svelte / Prisma / auth Framework notes.
+# Copy useful lines into the consuming repo's `.qastudio/review.yml`.
+
+ignore: []
+guidance: |
+  Prefer Bearer API keys for public HTTP clients; keep legacy x-api-key only when documented.
+  Reporter silent mode must not throw into the test run; keep upload failure counts consistent.
+  MCP tools: register with inputSchema as Zod field map; never log API keys; use stderr for diagnostics.
+minSeverity: medium
+maxComments: 5

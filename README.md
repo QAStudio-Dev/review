@@ -169,7 +169,9 @@ maxInputBytes: 96000 # 1024–500000; numbered diff, excluding instructions
 maxRequests: 4 # 1–10 agent invocations, not a provider billing cap
 ```
 
-Svelte / SvelteKit paths get built-in **Framework notes** (do not count against `guidance`). App-specific extras: [`examples/svelte-guidance.yml`](examples/svelte-guidance.yml).
+Matching paths get built-in **Framework notes** (do not count against `guidance`): Svelte / SvelteKit, Prisma / migrations, and auth / sessions / API keys. App-specific extras: [`examples/svelte-guidance.yml`](examples/svelte-guidance.yml).
+
+Analyze also injects **PR title, description, and linked same-repo issue text** (capped, labeled untrusted). Large PRs prioritize high-risk paths (auth, schema, public API, reporters) when `maxRequests` / `maxInputBytes` force partial coverage.
 
 The reviewer uses GitHub’s `base...head` compare (up to 300 files), not a full working tree. Binaries, incomplete patches, common generated paths, lockfiles, and a few sensitive filenames are skipped. Batches hold whole hunks up to 48,000 bytes. Skipped paths show under **Coverage**. Unplaceable findings appear with unverified locations.
 
