@@ -248,12 +248,19 @@ export function formatReviewBody(options: {
 }
 
 /**
- * Animated wave-bars GIF for sticky progress comments.
- * GitHub issue/PR markdown cannot CSS-animate, so we embed a looping GIF.
- * Heartbeat still rewrites elapsed text; the GIF animates continuously.
+ * Animated QA progress bar (light) for sticky progress comments.
+ * GitHub issue/PR markdown cannot run page CSS, so we embed animated SVGs
+ * and switch light/dark via `<picture>` + prefers-color-scheme.
  */
-export const PROGRESS_INDICATOR_URL =
-  "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/progress-wave.gif";
+export const PROGRESS_INDICATOR_LIGHT_URL =
+  "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/qa-progress-bar-light.svg";
+
+/** Animated QA progress bar for dark GitHub UI. */
+export const PROGRESS_INDICATOR_DARK_URL =
+  "https://raw.githubusercontent.com/qastudio-dev/review/main/docs/assets/qa-progress-bar-dark.svg";
+
+/** @deprecated Use PROGRESS_INDICATOR_LIGHT_URL / PROGRESS_INDICATOR_DARK_URL. */
+export const PROGRESS_INDICATOR_URL = PROGRESS_INDICATOR_LIGHT_URL;
 
 /** Full “QA STUDIO” wordmark — charcoal facets for light GitHub (default). */
 export const QA_STUDIO_WORDMARK_URL =
@@ -283,7 +290,12 @@ export function brandHeader() {
 }
 
 export function loadingIndicator(_elapsedMs = 0) {
-  return `<img src="${PROGRESS_INDICATOR_URL}" alt="Working" width="180" height="28" />`;
+  return [
+    "<picture>",
+    `<source media="(prefers-color-scheme: dark)" srcset="${PROGRESS_INDICATOR_DARK_URL}">`,
+    `<img alt="Working" src="${PROGRESS_INDICATOR_LIGHT_URL}" width="244" height="12">`,
+    "</picture>",
+  ].join("");
 }
 
 /** @deprecated Kept for callers that still import formatMergeConfidence. */

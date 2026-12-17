@@ -172,7 +172,10 @@ test("ignored-only paths are Advisory, not Partial, with plain skipped list", ()
   );
   assert.match(reviewHeadline("Advisory", 0), /looking clean/);
   assert.doesNotMatch(reviewHeadline("Advisory", 0), /Advisory/);
-  assert.match(loadingIndicator(0), /progress-wave\.gif/);
+  assert.match(loadingIndicator(0), /qa-progress-bar-light\.svg/);
+  assert.match(loadingIndicator(0), /qa-progress-bar-dark\.svg/);
+  assert.match(loadingIndicator(0), /prefers-color-scheme: dark/);
+  assert.match(loadingIndicator(0), /<picture>/);
   assert.doesNotMatch(loadingIndicator(0), /%/);
 
   const clean = formatReviewBody({
