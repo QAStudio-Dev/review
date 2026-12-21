@@ -153,3 +153,38 @@ test("carry-forward keeps a prior finding whose hunk missed the model budget", (
   );
   assert.deepEqual(kept.findings, [bug]);
 });
+
+test("carry-forward leaves a new unplaced finding unplaced on a budget-skipped hunk", () => {
+  const diff = `diff --git a/old.ts b/new.ts
+--- a/old.ts
++++ b/new.ts
+@@ -10,2 +9,2 @@
+-old
++new
+ context
+`;
+  const publishPlan = prepare(
+    fromDiff(diff.replace("+new", "+" + "z".repeat(2000))),
+    {
+      ...config,
+      maxInputBytes: 1024,
+    },
+  );
+  const anchors = anchorsFromPlan(publishPlan);
+  assert.ok(anchors.has(JSON.stringify(["new.ts", "RIGHT", 9])));
+
+  const fresh: Finding = { ...bug, issue: "New issue the model did not see" };
+  const kept = carryForward(
+    {
+      summary: summaryFixture("Incremental"),
+      findings: [],
+      unplaced: [fresh],
+    },
+    [bug],
+    [],
+    anchors,
+    config,
+  );
+  assert.deepEqual(kept.findings, [bug]);
+  assert.deepEqual(kept.unplaced, [fresh]);
+});

@@ -172,3 +172,53 @@ test("publish accepts findings on diff lines the model budget skipped", async ()
     ),
   );
 });
+
+test("carry-forward does not place a new finding the reviewed batch missed", async () => {
+  const reviewed = `diff --git a/reviewed.ts b/reviewed.ts
+--- a/reviewed.ts
++++ b/reviewed.ts
+@@ -1,1 +1,2 @@
+ keep
++added
+`;
+  const skippedDiff = `diff --git a/claim.ts b/claim.ts
+--- a/claim.ts
++++ b/claim.ts
+@@ -100,2 +100,3 @@
+ context
++await claim()
+ later
+`.replace("+await claim()", "+" + "z".repeat(2000));
+  const incremental = prepare(fromDiff(reviewed), config);
+  const full = prepare([...fromDiff(reviewed), ...fromDiff(skippedDiff)], {
+    ...config,
+    maxInputBytes: 1024,
+  });
+  const fresh: Finding = {
+    ...bug,
+    path: "claim.ts",
+    line: 101,
+  };
+  const prior: Finding = {
+    ...bug,
+    path: "reviewed.ts",
+    line: 2,
+    issue: "Earlier issue",
+  };
+  assert.equal(incremental.batches.length, 1);
+  assert.ok(full.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])));
+  assert.equal(
+    incremental.batches.some((batch) =>
+      batch.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])),
+    ),
+    false,
+  );
+
+  const report = await analyze(incremental, config, mock(fresh), undefined, {
+    prior: [prior],
+    publishPlan: full,
+  });
+  assert.deepEqual(report.findings, [prior]);
+  assert.deepEqual(report.unplaced, [fresh]);
+  assert.deepEqual(validateReport(report, full, config).unplaced, [fresh]);
+});
