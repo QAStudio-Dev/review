@@ -72,11 +72,7 @@ export function locationKey(
 }
 
 export function anchorsFromPlan(plan: Plan): Set<string> {
-  const anchors = new Set<string>();
-  for (const batch of plan.batches) {
-    for (const anchor of batch.anchors) anchors.add(anchor);
-  }
-  return anchors;
+  return new Set(plan.anchors);
 }
 
 const rank = (f: Finding) => priorities.indexOf(f.severity);

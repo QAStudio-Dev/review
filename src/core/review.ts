@@ -102,6 +102,8 @@ export function prepare(
   });
   const priorText = formatPriorFindings(memory.prior);
   const batches: Batch[] = [];
+  // Changed lines from the parsed diff, including hunks the model budget skips.
+  const anchors = new Set<string>();
   const skipped: SkippedFile[] = [];
   const highRiskSkippedPaths = new Set<string>();
   let bytes = 0,
@@ -136,18 +138,19 @@ export function prepare(
       continue;
     }
     for (const chunk of chunks) {
-      const anchors: string[] = [];
+      const hunkAnchors: string[] = [];
       const lines = chunk.changes.map((c) => {
         if (c.type === "normal" || c.content.startsWith("\\")) return c.content;
         const side = c.type === "add" ? "RIGHT" : "LEFT";
-        anchors.push(location({ path, side, line: c.ln }));
+        hunkAnchors.push(location({ path, side, line: c.ln }));
         return `${c.content[0]}${c.ln} ${c.content.slice(1)}`;
       });
+      for (const anchor of hunkAnchors) anchors.add(anchor);
       const text = `File ${JSON.stringify(path)}\n${chunk.content}\n${lines.join("\n")}\n`;
       const size = Buffer.byteLength(text);
       const limit = Math.min(config.maxInputBytes, 48000);
       if (
-        !anchors.length ||
+        !hunkAnchors.length ||
         size > limit ||
         bytes + size > config.maxInputBytes
       ) {
@@ -178,7 +181,7 @@ export function prepare(
       }
       bytes += size;
       batch.request.diff += text;
-      for (const anchor of anchors) batch.anchors.add(anchor);
+      for (const anchor of hunkAnchors) batch.anchors.add(anchor);
     }
   }
   for (const batch of batches) {
@@ -200,6 +203,7 @@ export function prepare(
   }
   return {
     batches,
+    anchors,
     coverage: {
       files: files.length,
       ignoredFiles,
@@ -236,7 +240,7 @@ export function validateReport(
     [...findings, ...unplaced].some(
       (f) => rank(f) < priorities.indexOf(config.minSeverity),
     ) ||
-    findings.some((f) => !plan.batches.some((b) => b.anchors.has(location(f))))
+    findings.some((f) => !plan.anchors.has(location(f)))
   ) {
     throw Error("Report no longer matches patch or policy.");
   }
@@ -252,7 +256,8 @@ function parseReviewResponse(
   raw: unknown,
 ):
   | { success: true; data: z.infer<typeof response> }
-  | { success: false; message: string } { // pragma: allowlist secret
+  | { success: false; message: string } {
+  // pragma: allowlist secret
   let parsed = response.safeParse(raw);
   if (parsed.success) return parsed;
   const first = formatSchemaFailure(

@@ -86,10 +86,7 @@ test("merges batch summaries with category dedupe", () => {
     { category: "performance", text: "Cuts latency" },
   ]);
   assert.equal(merged.tests, "Adds unit tests.");
-  assert.equal(
-    merged.residualRisk,
-    "Cache invalidation. Race on warm path.",
-  );
+  assert.equal(merged.residualRisk, "Cache invalidation. Race on warm path.");
 });
 
 test("invalid responses, failed batches and unknown config fail closed", async () => {
@@ -132,5 +129,46 @@ test("whole-hunk splitting respects bytes and max requests", () => {
   assert.equal(
     prepare(files, { ...config, maxInputBytes: 1024 }).coverage.requests,
     0,
+  );
+});
+
+test("publish accepts findings on diff lines the model budget skipped", async () => {
+  const skippedDiff = `diff --git a/claim.ts b/claim.ts
+--- a/claim.ts
++++ b/claim.ts
+@@ -100,2 +100,3 @@
+ context
++await claim()
+ later
+`.replace("+await claim()", "+" + "z".repeat(2000));
+  const incremental = prepare(fromDiff(skippedDiff), config);
+  const full = prepare(fromDiff(skippedDiff), {
+    ...config,
+    maxInputBytes: 1024,
+  });
+  const placed: Finding = {
+    ...bug,
+    path: "claim.ts",
+    line: 101,
+  };
+  assert.equal(full.coverage.skippedHunks, 1);
+  assert.equal(full.batches.length, 0);
+  assert.equal(
+    full.batches.some((batch) =>
+      batch.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])),
+    ),
+    false,
+  );
+  assert.ok(full.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])));
+
+  const report = await analyze(incremental, config, mock(placed));
+  assert.deepEqual(report.findings, [placed]);
+  assert.deepEqual(validateReport(report, full, config).findings, [placed]);
+  assert.throws(() =>
+    validateReport(
+      { ...report, findings: [{ ...placed, line: 100 }] },
+      full,
+      config,
+    ),
   );
 });
