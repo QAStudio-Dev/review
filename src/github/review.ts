@@ -106,7 +106,8 @@ export async function publish(
   const data = JSON.parse(Buffer.from(encoded, "base64").toString());
   if (data.head !== head || data.base !== base)
     throw Error("Stale review report.");
-  // Validate placement against the full PR diff so carried findings can post.
+  // Validate placement against changed lines in the full PR diff, including
+  // hunks the model budget skipped, so carried and incremental findings can post.
   const report = validateReport(data.report, publishPlan, config);
   const coverage = {
     ...publishPlan.coverage,

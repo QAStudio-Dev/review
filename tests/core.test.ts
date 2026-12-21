@@ -86,10 +86,7 @@ test("merges batch summaries with category dedupe", () => {
     { category: "performance", text: "Cuts latency" },
   ]);
   assert.equal(merged.tests, "Adds unit tests.");
-  assert.equal(
-    merged.residualRisk,
-    "Cache invalidation. Race on warm path.",
-  );
+  assert.equal(merged.residualRisk, "Cache invalidation. Race on warm path.");
 });
 
 test("invalid responses, failed batches and unknown config fail closed", async () => {
@@ -133,4 +130,120 @@ test("whole-hunk splitting respects bytes and max requests", () => {
     prepare(files, { ...config, maxInputBytes: 1024 }).coverage.requests,
     0,
   );
+});
+
+test("publish accepts findings on diff lines the model budget skipped", async () => {
+  const skippedDiff = `diff --git a/claim.ts b/claim.ts
+--- a/claim.ts
++++ b/claim.ts
+@@ -100,2 +100,3 @@
+ context
++await claim()
+ later
+`.replace("+await claim()", "+" + "z".repeat(2000));
+  const incremental = prepare(fromDiff(skippedDiff), config);
+  const full = prepare(fromDiff(skippedDiff), {
+    ...config,
+    maxInputBytes: 1024,
+  });
+  const placed: Finding = {
+    ...bug,
+    path: "claim.ts",
+    line: 101,
+  };
+  assert.equal(full.coverage.skippedHunks, 1);
+  assert.equal(full.batches.length, 0);
+  assert.equal(
+    full.batches.some((batch) =>
+      batch.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])),
+    ),
+    false,
+  );
+  assert.ok(full.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])));
+
+  const report = await analyze(incremental, config, mock(placed));
+  assert.deepEqual(report.findings, [placed]);
+  assert.deepEqual(validateReport(report, full, config).findings, [placed]);
+  assert.throws(() =>
+    validateReport(
+      { ...report, findings: [{ ...placed, line: 100 }] },
+      full,
+      config,
+    ),
+  );
+});
+
+test("carry-forward does not place a new finding the reviewed batch missed", async () => {
+  const reviewed = `diff --git a/reviewed.ts b/reviewed.ts
+--- a/reviewed.ts
++++ b/reviewed.ts
+@@ -1,1 +1,2 @@
+ keep
++added
+`;
+  const skippedDiff = `diff --git a/claim.ts b/claim.ts
+--- a/claim.ts
++++ b/claim.ts
+@@ -100,2 +100,3 @@
+ context
++await claim()
+ later
+`.replace("+await claim()", "+" + "z".repeat(2000));
+  const incremental = prepare(fromDiff(reviewed), config);
+  const full = prepare([...fromDiff(reviewed), ...fromDiff(skippedDiff)], {
+    ...config,
+    maxInputBytes: 1024,
+  });
+  const fresh: Finding = {
+    ...bug,
+    path: "claim.ts",
+    line: 101,
+  };
+  const prior: Finding = {
+    ...bug,
+    path: "reviewed.ts",
+    line: 2,
+    issue: "Earlier issue",
+  };
+  assert.equal(incremental.batches.length, 1);
+  assert.ok(full.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])));
+  assert.equal(
+    incremental.batches.some((batch) =>
+      batch.anchors.has(JSON.stringify(["claim.ts", "RIGHT", 101])),
+    ),
+    false,
+  );
+
+  const report = await analyze(incremental, config, mock(fresh), undefined, {
+    prior: [prior],
+    publishPlan: full,
+  });
+  assert.deepEqual(report.findings, [prior]);
+  assert.deepEqual(report.unplaced, [fresh]);
+  assert.deepEqual(validateReport(report, full, config).unplaced, [fresh]);
+});
+
+test("carry-forward keeps a restated prior finding placed", async () => {
+  const latest = `diff --git a/other.ts b/other.ts
+--- a/other.ts
++++ b/other.ts
+@@ -1,1 +1,2 @@
+ keep
++added
+`;
+  const incremental = prepare(fromDiff(latest), config);
+  assert.equal(
+    incremental.batches.some((batch) =>
+      batch.anchors.has(JSON.stringify(["new.ts", "RIGHT", 9])),
+    ),
+    false,
+  );
+  assert.ok(plan.anchors.has(JSON.stringify(["new.ts", "RIGHT", 9])));
+
+  const report = await analyze(incremental, config, mock(bug), undefined, {
+    prior: [bug],
+    publishPlan: plan,
+  });
+  assert.deepEqual(report.findings, [bug]);
+  assert.deepEqual(report.unplaced, []);
 });

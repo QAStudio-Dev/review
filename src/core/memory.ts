@@ -72,11 +72,7 @@ export function locationKey(
 }
 
 export function anchorsFromPlan(plan: Plan): Set<string> {
-  const anchors = new Set<string>();
-  for (const batch of plan.batches) {
-    for (const anchor of batch.anchors) anchors.add(anchor);
-  }
-  return anchors;
+  return new Set(plan.anchors);
 }
 
 const rank = (f: Finding) => priorities.indexOf(f.severity);
@@ -115,8 +111,17 @@ export function carryForward(
   for (const f of report.findings) {
     push(f, publishAnchors.has(locationKey(f)));
   }
+  // New findings keep the placement analyze already decided. A restated
+  // still-open prior is left for the prior loop, which can place it again.
   for (const f of report.unplaced) {
-    push(f, publishAnchors.has(locationKey(f)));
+    const carried = prior.some(
+      (p, i) =>
+        !resolvedIdx.has(i + 1) &&
+        findingKey(p) === findingKey(f) &&
+        publishAnchors.has(locationKey(p)),
+    );
+    if (carried) continue;
+    push(f, false);
   }
   for (let i = 0; i < prior.length; i++) {
     if (resolvedIdx.has(i + 1)) continue;
