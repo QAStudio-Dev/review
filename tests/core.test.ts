@@ -222,3 +222,28 @@ test("carry-forward does not place a new finding the reviewed batch missed", asy
   assert.deepEqual(report.unplaced, [fresh]);
   assert.deepEqual(validateReport(report, full, config).unplaced, [fresh]);
 });
+
+test("carry-forward keeps a restated prior finding placed", async () => {
+  const latest = `diff --git a/other.ts b/other.ts
+--- a/other.ts
++++ b/other.ts
+@@ -1,1 +1,2 @@
+ keep
++added
+`;
+  const incremental = prepare(fromDiff(latest), config);
+  assert.equal(
+    incremental.batches.some((batch) =>
+      batch.anchors.has(JSON.stringify(["new.ts", "RIGHT", 9])),
+    ),
+    false,
+  );
+  assert.ok(plan.anchors.has(JSON.stringify(["new.ts", "RIGHT", 9])));
+
+  const report = await analyze(incremental, config, mock(bug), undefined, {
+    prior: [bug],
+    publishPlan: plan,
+  });
+  assert.deepEqual(report.findings, [bug]);
+  assert.deepEqual(report.unplaced, []);
+});

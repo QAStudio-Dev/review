@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import {createRequire as _createRequire} from "node:module"; const require=_createRequire(import.meta.url);
-import{A as i,c as o,f as p,g as f,j as l,k as c,x as u,y as d}from"./shared-L7BRUOW6.mjs";import{readFileSync as n}from"node:fs";import{parseArgs as h}from"node:util";async function y(){let{values:e}=h({options:{config:{type:"string"},diff:{type:"string"},results:{type:"string"},install:{type:"string"},adapter:{type:"string"},model:{type:"string"},"base-url":{type:"string"},"timeout-ms":{type:"string"},help:{type:"boolean",short:"h"},schema:{type:"boolean"}}});if(e.help){console.log(`QA Studio Review
+import{A as i,c as o,f as p,g as f,j as l,k as c,x as u,y as d}from"./shared-HQCONARD.mjs";import{readFileSync as n}from"node:fs";import{parseArgs as h}from"node:util";async function y(){let{values:e}=h({options:{config:{type:"string"},diff:{type:"string"},results:{type:"string"},install:{type:"string"},adapter:{type:"string"},model:{type:"string"},"base-url":{type:"string"},"timeout-ms":{type:"string"},help:{type:"boolean",short:"h"},schema:{type:"boolean"}}});if(e.help){console.log(`QA Studio Review
   git diff | qa-review                         Preview numbered requests offline
   qa-review --diff patch.diff --config rules.yml
   qa-review --results replies.json < patch.diff  Replay one response per request

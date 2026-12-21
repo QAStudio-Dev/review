@@ -111,9 +111,16 @@ export function carryForward(
   for (const f of report.findings) {
     push(f, publishAnchors.has(locationKey(f)));
   }
-  // New findings keep the placement analyze already decided. Full-diff anchors
-  // only decide whether a still-open prior finding can be carried forward.
+  // New findings keep the placement analyze already decided. A restated
+  // still-open prior is left for the prior loop, which can place it again.
   for (const f of report.unplaced) {
+    const carried = prior.some(
+      (p, i) =>
+        !resolvedIdx.has(i + 1) &&
+        findingKey(p) === findingKey(f) &&
+        publishAnchors.has(locationKey(p)),
+    );
+    if (carried) continue;
     push(f, false);
   }
   for (let i = 0; i < prior.length; i++) {
