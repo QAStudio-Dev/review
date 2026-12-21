@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.1.14 - 2026-12-21
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@b019852e8c800a5f9a7e19d98b5a79bc1ddc5b23
+```
+
+Action steps inside the reusable workflow are pinned to `ff58607aff7d130bc5216ca785b356b1d32e7fc3`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- Keep restated prior findings placed during carry-forward
+- Keep new unplaced findings unplaced during carry-forward
+- Fix publish rejecting findings on budget-skipped diff lines
+- Refresh QA STUDIO wordmarks for Facet Mixed 2.1 S
+
 ## v0.1.13 - 2026-12-17
 
 ## Upgrade
