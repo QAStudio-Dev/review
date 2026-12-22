@@ -14,6 +14,7 @@ import {
   isSensitivePath,
   normalizeRepoPath,
   parseRevision,
+  resolveRepoLink,
   type FileRevision,
   type ToolBudget,
 } from "../core/file-tools.js";
@@ -27,8 +28,13 @@ export interface FileToolBroker {
 interface TreeEntry {
   path?: string;
   type?: string;
+  mode?: string;
+  sha?: string;
   size?: number;
 }
+
+const FILE_MODES = new Set(["100644", "100755"]);
+const MAX_LINK_HOPS = 8;
 
 function asRecord(args: unknown): Record<string, unknown> {
   return args && typeof args === "object" && !Array.isArray(args)
@@ -41,7 +47,10 @@ export class GitHubFileBroker implements FileToolBroker {
   private budget: ToolBudget = createToolBudget();
   private files = new Map<string, string | null>();
   private listings = new Map<string, string>();
-  private trees = new Map<string, { paths: string[]; truncated: boolean }>();
+  private trees = new Map<
+    string,
+    { paths: string[]; entries: Map<string, TreeEntry>; truncated: boolean }
+  >();
 
   constructor(
     private client: GitHub,
@@ -95,7 +104,9 @@ export class GitHubFileBroker implements FileToolBroker {
     const key = `${revision}:${path}`;
     const cached = this.listings.get(key);
     if (cached) return cached;
-    const listing = await this.client.listContents(path, this.sha(revision));
+    const resolved = await this.resolvePath(path, revision, 0);
+    if (resolved == null) return "Invalid or denied path.";
+    const listing = await this.client.listContents(resolved, this.sha(revision));
     if (!listing) {
       const miss = "Directory not found.";
       this.listings.set(key, miss);
@@ -161,25 +172,82 @@ export class GitHubFileBroker implements FileToolBroker {
   private async loadFile(path: string, revision: FileRevision) {
     const key = `${revision}:${path}`;
     if (this.files.has(key)) return this.files.get(key) ?? null;
-    const file = await this.client.readFile(path, this.sha(revision));
-    if (!file || file.size > MAX_FILE_BYTES) {
-      this.files.set(key, null);
-      return null;
-    }
-    const text = decodeUtf8File(file.bytes);
+    const resolved = await this.resolvePath(path, revision, 0);
+    const text = resolved ? await this.readResolvedFile(resolved, revision) : null;
     this.files.set(key, text);
     return text;
+  }
+
+  private async readResolvedFile(path: string, revision: FileRevision) {
+    const tree = await this.loadTree(revision);
+    const entry = tree.entries.get(path);
+    if (
+      !entry?.sha ||
+      entry.type !== "blob" ||
+      !FILE_MODES.has(entry.mode ?? "") ||
+      (typeof entry.size === "number" && entry.size > MAX_FILE_BYTES)
+    )
+      return null;
+    const file = await this.client.readBlob(entry.sha);
+    if (!file || file.size > MAX_FILE_BYTES) return null;
+    return decodeUtf8File(file.bytes);
+  }
+
+  /** Follow in-repo symlinks and re-check the target against the path policy. */
+  private async resolvePath(
+    path: string,
+    revision: FileRevision,
+    hops: number,
+  ): Promise<string | null> {
+    if (hops > MAX_LINK_HOPS) return null;
+    if (!path) return "";
+    const tree = await this.loadTree(revision);
+    const parts = path.split("/");
+    for (let i = 0; i < parts.length; i++) {
+      const current = parts.slice(0, i + 1).join("/");
+      const entry = tree.entries.get(current);
+      if (!entry) {
+        if (tree.truncated) return null;
+        continue;
+      }
+      if (entry.mode !== "120000") continue;
+      if (!entry.sha) return null;
+      const blob = await this.client.readBlob(entry.sha);
+      if (!blob || blob.size > 1024) return null;
+      const raw = decodeUtf8File(blob.bytes);
+      if (raw == null) return null;
+      const target = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
+      const linked = resolveRepoLink(current, target);
+      if (linked == null) return null;
+      const rest = parts.slice(i + 1).join("/");
+      const next = rest ? (linked ? `${linked}/${rest}` : rest) : linked;
+      const normalized = next
+        ? normalizeRepoPath(next)
+        : "";
+      if (next && normalized == null) return null;
+      return this.resolvePath(normalized ?? "", revision, hops + 1);
+    }
+    return path;
   }
 
   private async loadTree(revision: FileRevision) {
     const cached = this.trees.get(revision);
     if (cached) return cached;
     const tree = await this.client.readTree(this.sha(revision));
-    const paths = (tree.entries as TreeEntry[])
-      .filter((entry) => entry.type === "blob" && entry.path)
+    const entries = new Map<string, TreeEntry>();
+    for (const entry of tree.entries as TreeEntry[]) {
+      if (entry.path) entries.set(entry.path, entry);
+    }
+    const paths = [...entries.values()]
+      .filter(
+        (entry) =>
+          entry.type === "blob" &&
+          entry.path &&
+          (FILE_MODES.has(entry.mode ?? "") || entry.mode === "120000"),
+      )
       .map((entry) => entry.path!)
       .filter((path) => normalizeRepoPath(path));
-    const value = { paths, truncated: tree.truncated };
+    const value = { paths, entries, truncated: tree.truncated };
     this.trees.set(revision, value);
     return value;
   }

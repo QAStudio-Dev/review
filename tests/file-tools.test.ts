@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import {
@@ -54,10 +55,16 @@ test("prompt enables read-only tools only when asked", () => {
   assert.doesNotMatch(prompt(request, { fileTools: true }), /Do not use tools/);
 });
 
+function blobSha(revision: string, path: string) {
+  return createHash("sha1").update(`${revision}:${path}`).digest("hex");
+}
+
 async function withFakeGitHub(
   t: { after: (fn: () => void) => void },
   files: Record<string, Record<string, string>>,
+  links: Record<string, Record<string, string>> = {},
 ) {
+  const blobs = new Map<string, string>();
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const send = (value: unknown, status = 200) => {
@@ -66,21 +73,54 @@ async function withFakeGitHub(
     };
     const commit = url.pathname.match(/\/git\/commits\/([a-f0-9]{40})$/);
     if (commit) return send({ tree: { sha: commit[1] } });
+    const blob = url.pathname.match(/\/git\/blobs\/([a-f0-9]{40})$/);
+    if (blob) {
+      const body = blobs.get(blob[1]!);
+      if (body == null) return send({ message: "missing" }, 404);
+      return send({
+        encoding: "base64",
+        size: Buffer.byteLength(body),
+        content: Buffer.from(body).toString("base64"),
+      });
+    }
     const tree = url.pathname.match(/\/git\/trees\/([a-f0-9]{40})$/);
     if (tree) {
       const revision = tree[1] === head ? "head" : "base";
-      const paths = Object.keys(files[revision] ?? {});
+      const entries = [
+        ...Object.keys(files[revision] ?? {}).map((filePath) => {
+          const sha = blobSha(revision, filePath);
+          blobs.set(sha, files[revision]![filePath]!);
+          return {
+            path: filePath,
+            type: "blob",
+            mode: "100644",
+            sha,
+            size: Buffer.byteLength(files[revision]![filePath]!),
+          };
+        }),
+        ...Object.keys(links[revision] ?? {}).map((filePath) => {
+          const sha = blobSha(revision, `link:${filePath}`);
+          blobs.set(sha, links[revision]![filePath]!);
+          return {
+            path: filePath,
+            type: "blob",
+            mode: "120000",
+            sha,
+            size: Buffer.byteLength(links[revision]![filePath]!),
+          };
+        }),
+      ];
       return send({
         truncated: false, // pragma: allowlist secret
-        tree: paths.map((path) => ({ path, type: "blob", size: 10 })),
+        tree: entries,
       });
     }
     const contents = url.pathname.match(/\/contents\/?(.*)$/);
     if (contents) {
       const ref = url.searchParams.get("ref") ?? "";
       const revision = ref === head ? "head" : "base";
-      const path = decodeURIComponent(contents[1] ?? "");
-      if (!path) {
+      const filePath = decodeURIComponent(contents[1] ?? "");
+      if (!filePath) {
         return send(
           Object.keys(files[revision] ?? {}).map((name) => ({
             type: "file",
@@ -89,13 +129,13 @@ async function withFakeGitHub(
           })),
         );
       }
-      const text = files[revision]?.[path];
-      if (text == null) return send({ message: "missing" }, 404);
+      const body = files[revision]?.[filePath];
+      if (body == null) return send({ message: "missing" }, 404);
       return send({
         type: "file",
         encoding: "base64",
-        size: Buffer.byteLength(text),
-        content: Buffer.from(text).toString("base64"),
+        size: Buffer.byteLength(body),
+        content: Buffer.from(body).toString("base64"),
       });
     }
     send({ message: "no" }, 404);
@@ -155,10 +195,10 @@ test("search stops after the capped file scan", async (t) => {
   }
   let reads = 0;
   const client = await withFakeGitHub(t, { base: {}, head: files });
-  const original = client.readFile.bind(client);
-  client.readFile = async (path, ref) => {
+  const original = client.readBlob.bind(client);
+  client.readBlob = async (sha) => {
     reads++;
-    return original(path, ref);
+    return original(sha);
   };
   const broker = new GitHubFileBroker(client, { base, head });
   broker.beginBatch();
@@ -168,6 +208,45 @@ test("search stops after the capped file scan", async (t) => {
   });
   assert.equal(reads, MAX_SEARCH_FILES);
   assert.match(hits, /scanned first 20 matching files/);
+});
+
+test("broker reads an empty file and refuses a symlink to a secret", async (t) => {
+  const client = await withFakeGitHub(
+    t,
+    {
+      base: {},
+      head: {
+        "src/empty.ts": "",
+        ".env": "SECRET=1\n",
+        "src/tax.ts": "export const rate = 0.2;\n",
+      },
+    },
+    {
+      head: {
+        "src/leak.ts": "../.env",
+        "src/alias.ts": "tax.ts",
+      },
+    },
+  );
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch();
+  assert.equal(
+    await broker.call("read_file", { path: "src/empty.ts", revision: "head" }),
+    "",
+  );
+  assert.equal(
+    await broker.call("read_file", { path: "src/leak.ts", revision: "head" }),
+    "File not found, binary, or unreadable.",
+  );
+  assert.match(
+    await broker.call("read_file", { path: "src/alias.ts", revision: "head" }),
+    /0\.2/,
+  );
+  const hits = await broker.call("search", {
+    query: "SECRET",
+    revision: "head",
+  });
+  assert.equal(hits, "No matches.");
 });
 
 test("openai tool loop reads an unchanged caller before the finding", async (t) => {

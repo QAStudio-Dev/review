@@ -135,6 +135,32 @@ export function parseRevision(raw: unknown): FileRevision | null {
   return raw === "base" || raw === "head" ? raw : null;
 }
 
+/** Resolve a symlink target against the link path. Absolute and escaping targets fail. */
+export function resolveRepoLink(fromPath: string, target: string): string | null {
+  if (
+    !target ||
+    target.includes("\0") ||
+    target.includes("\\") ||
+    target.includes("?") ||
+    target.includes("#") ||
+    target.startsWith("/") ||
+    /^[A-Za-z]:/.test(target)
+  )
+    return null;
+  const parts = fromPath.split("/").filter(Boolean).slice(0, -1);
+  for (const part of target.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  const path = parts.join("/");
+  return path.length > 1024 ? null : path;
+}
+
 export function encodeContentsPath(path: string): string {
   return path
     .split("/")

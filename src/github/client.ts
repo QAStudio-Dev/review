@@ -912,10 +912,26 @@ export class GitHub {
     );
     if (!file || file.type === "dir" || Array.isArray(file)) return null;
     if (typeof file.size === "number" && file.size > 512 * 1024) return null;
-    if (!file.content || file.encoding !== "base64") return null;
+    if (file.content == null || file.encoding !== "base64") return null;
     return {
       bytes: Buffer.from(file.content.replace(/\n/g, ""), "base64"),
       size: file.size ?? 0,
+    };
+  }
+
+  /** Read one git blob. Symlink blobs contain the target path, not the followed file. */
+  async readBlob(sha: string) {
+    if (!/^[a-f0-9]{40}$/.test(sha)) return null;
+    const blob = await this.request<{
+      content?: string;
+      encoding?: string;
+      size?: number;
+    } | null>(`/git/blobs/${sha}`, { optional: true });
+    if (!blob || blob.content == null || blob.encoding !== "base64") return null;
+    if (typeof blob.size === "number" && blob.size > 512 * 1024) return null;
+    return {
+      bytes: Buffer.from(blob.content.replace(/\n/g, ""), "base64"),
+      size: blob.size ?? 0,
     };
   }
 
@@ -925,7 +941,13 @@ export class GitHub {
       `/git/commits/${sha}`,
     );
     const tree = await this.request<{
-      tree?: { path?: string; type?: string; size?: number }[];
+      tree?: {
+        path?: string;
+        type?: string;
+        mode?: string;
+        sha?: string;
+        size?: number;
+      }[];
       truncated?: boolean;
     }>(`/git/trees/${commit.tree.sha}?recursive=1`);
     return {
