@@ -1,0 +1,271 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import {
+  MAX_SEARCH_FILES,
+  MAX_TOOL_CALLS,
+  chargeToolBudget,
+  createToolBudget,
+  isSensitivePath,
+  normalizeRepoPath,
+} from "../src/core/file-tools.js";
+import { prompt, readConfig } from "../src/core/contract.js";
+import { analyze, fromDiff, prepare } from "../src/core/review.js";
+import { GitHub } from "../src/github/client.js";
+import { GitHubFileBroker } from "../src/github/file-broker.js";
+import { startBrokerServer } from "../src/github/broker-server.js";
+import { createAdapter } from "../src/adapters.js";
+import { summaryFixture } from "./summary-fixture.js";
+
+const head = "a".repeat(40);
+const base = "b".repeat(40);
+
+test("path policy rejects traversal, absolute paths, and secrets", () => {
+  assert.equal(normalizeRepoPath("src/price.ts"), "src/price.ts");
+  assert.equal(normalizeRepoPath("../secret"), null);
+  assert.equal(normalizeRepoPath("/etc/passwd"), null);
+  assert.equal(normalizeRepoPath("src/../../.env"), null);
+  assert.equal(normalizeRepoPath("keys/prod.pem"), null);
+  assert.equal(normalizeRepoPath(".env.local"), null);
+  assert.equal(normalizeRepoPath(".git/config"), null);
+  assert.equal(normalizeRepoPath("", { allowEmpty: true }), "");
+  assert.equal(isSensitivePath("config/.env"), true);
+  const budget = createToolBudget();
+  for (let i = 0; i < MAX_TOOL_CALLS; i++) {
+    assert.equal(chargeToolBudget(budget, "ok").ok, true);
+  }
+  assert.equal(chargeToolBudget(budget, "nope").ok, false); // pragma: allowlist secret
+});
+
+test("prompt enables read-only tools only when asked", () => {
+  const plan = prepare(
+    fromDiff(`--- a/price.ts
++++ b/price.ts
+@@ -1,1 +1,1 @@
+-old
++new
+`),
+    readConfig(),
+  );
+  const request = plan.batches[0]!.request;
+  assert.match(prompt(request), /Do not use tools/);
+  assert.match(prompt(request, { fileTools: true }), /read_file, list_dir, and search/);
+  assert.doesNotMatch(prompt(request, { fileTools: true }), /Do not use tools/);
+});
+
+async function withFakeGitHub(
+  t: { after: (fn: () => void) => void },
+  files: Record<string, Record<string, string>>,
+) {
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const send = (value: unknown, status = 200) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(value));
+    };
+    const commit = url.pathname.match(/\/git\/commits\/([a-f0-9]{40})$/);
+    if (commit) return send({ tree: { sha: commit[1] } });
+    const tree = url.pathname.match(/\/git\/trees\/([a-f0-9]{40})$/);
+    if (tree) {
+      const revision = tree[1] === head ? "head" : "base";
+      const paths = Object.keys(files[revision] ?? {});
+      return send({
+        truncated: false, // pragma: allowlist secret
+        tree: paths.map((path) => ({ path, type: "blob", size: 10 })),
+      });
+    }
+    const contents = url.pathname.match(/\/contents\/?(.*)$/);
+    if (contents) {
+      const ref = url.searchParams.get("ref") ?? "";
+      const revision = ref === head ? "head" : "base";
+      const path = decodeURIComponent(contents[1] ?? "");
+      if (!path) {
+        return send(
+          Object.keys(files[revision] ?? {}).map((name) => ({
+            type: "file",
+            name,
+            path: name,
+          })),
+        );
+      }
+      const text = files[revision]?.[path];
+      if (text == null) return send({ message: "missing" }, 404);
+      return send({
+        type: "file",
+        encoding: "base64",
+        size: Buffer.byteLength(text),
+        content: Buffer.from(text).toString("base64"),
+      });
+    }
+    send({ message: "no" }, 404);
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "read-token",
+    `http://127.0.0.1:${address.port}`,
+  );
+  return client;
+}
+
+test("broker pins reads to base and head and denies secrets", async (t) => {
+  const client = await withFakeGitHub(t, {
+    base: { "src/tax.ts": "export const rate = 0.1;\n" },
+    head: {
+      "src/tax.ts": "export const rate = 0.2;\n",
+      "src/price.ts": "import { rate } from './tax.ts';\n",
+      ".env": "SECRET=1\n",
+    },
+  });
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch();
+  assert.match(await broker.call("read_file", { path: "src/tax.ts", revision: "head" }), /0\.2/);
+  assert.match(await broker.call("read_file", { path: "src/tax.ts", revision: "base" }), /0\.1/);
+  assert.equal(
+    await broker.call("read_file", { path: ".env", revision: "head" }),
+    "Invalid or denied path.",
+  );
+  assert.equal(
+    await broker.call("read_file", { path: "src/tax.ts", revision: head }),
+    "revision must be base or head.",
+  );
+  const hits = await broker.call("search", {
+    query: "rate",
+    revision: "head",
+    pathPrefix: "src",
+  });
+  assert.match(hits, /src\/tax\.ts:1/);
+  assert.match(hits, /src\/price\.ts:1/);
+});
+
+test("search stops after the capped file scan", async (t) => {
+  const files: Record<string, string> = {};
+  for (let i = 0; i < MAX_SEARCH_FILES + 5; i++) {
+    files[`src/file-${String(i).padStart(2, "0")}.ts`] = "const needle = 1;\n";
+  }
+  let reads = 0;
+  const client = await withFakeGitHub(t, { base: {}, head: files });
+  const original = client.readFile.bind(client);
+  client.readFile = async (path, ref) => {
+    reads++;
+    return original(path, ref);
+  };
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch();
+  const hits = await broker.call("search", {
+    query: "needle",
+    revision: "head",
+  });
+  assert.equal(reads, MAX_SEARCH_FILES);
+  assert.match(hits, /scanned first 20 matching files/);
+});
+
+test("openai tool loop reads an unchanged caller before the finding", async (t) => {
+  const client = await withFakeGitHub(t, {
+    head: {
+      "src/tax.ts":
+        "export function tax(amount: number) {\n  return amount * 0.2;\n}\n",
+    },
+    base: {},
+  });
+  const session = await startBrokerServer(
+    new GitHubFileBroker(client, { base, head }),
+  );
+  t.after(() => {
+    void session.close();
+  });
+  let calls = 0;
+  const finding = {
+    path: "src/checkout.ts",
+    line: 2,
+    side: "RIGHT" as const,
+    severity: "high" as const,
+    issue: "Checkout drops tax after the rate change.",
+    impact: "Orders undercharge tax.",
+    fix: "Keep calling tax() with the order total.",
+  };
+  const originalFetch = globalThis.fetch.bind(globalThis);
+  t.mock.method(globalThis, "fetch", async (url: URL | string, init?: RequestInit) => {
+    const href = String(url);
+    if (!href.startsWith("https://model.test/")) return originalFetch(url, init);
+    calls++;
+    const body = JSON.parse(String(init?.body));
+    assert.ok(Array.isArray(body.tools));
+    if (calls === 1) {
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "tool_calls",
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: "call_1",
+                  type: "function",
+                  function: {
+                    name: "read_file",
+                    arguments: JSON.stringify({
+                      path: "src/tax.ts",
+                      revision: "head",
+                    }),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    const toolMessage = body.messages.find(
+      (message: { role?: string }) => message.role === "tool",
+    );
+    assert.match(String(toolMessage.content), /amount \* 0\.2/);
+    return Response.json({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            content: JSON.stringify({
+              summary: summaryFixture("Checkout tax"),
+              findings: [finding],
+              resolved: [],
+            }),
+          },
+        },
+      ],
+    });
+  });
+  const adapter = createAdapter(
+    "openai-compatible",
+    "model",
+    "https://model.test/v1/",
+    "test",
+    undefined,
+    30000,
+    session,
+  );
+  const plan = prepare(
+    fromDiff(`--- a/src/checkout.ts
++++ b/src/checkout.ts
+@@ -1,3 +1,3 @@
+ export function checkout(total: number) {
+-  return total + tax(total);
++  return total;
+ }
+`),
+    readConfig(),
+  );
+  const report = await analyze(plan, readConfig(), adapter);
+  assert.equal(calls, 2);
+  assert.deepEqual(report.findings, [finding]);
+});

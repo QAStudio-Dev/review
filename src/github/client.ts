@@ -127,6 +127,7 @@ interface ContentFile {
   content?: string;
   encoding?: string;
   sha?: string;
+  size?: number;
 }
 interface IssueComment {
   id: number;
@@ -880,5 +881,56 @@ export class GitHub {
       `/compare/${base}...${head}?per_page=1`,
     );
     return (files ?? []).map((f) => f.filename);
+  }
+
+  /** List a directory at a pinned commit. Empty path is the repository root. */
+  async listContents(path: string, ref: string) {
+    const encoded = path
+      .split("/")
+      .filter(Boolean)
+      .map((part) => encodeURIComponent(part))
+      .join("/");
+    const listing = await this.request<ContentFile[] | ContentFile | null>(
+      encoded ? `/contents/${encoded}?ref=${ref}` : `/contents?ref=${ref}`,
+      { optional: true },
+    );
+    if (!listing || !Array.isArray(listing)) return null;
+    return listing;
+  }
+
+  /** Read one file at a pinned commit. Directories and missing files return null. */
+  async readFile(path: string, ref: string) {
+    const encoded = path
+      .split("/")
+      .filter(Boolean)
+      .map((part) => encodeURIComponent(part))
+      .join("/");
+    if (!encoded) return null;
+    const file = await this.request<ContentFile | null>(
+      `/contents/${encoded}?ref=${ref}`,
+      { optional: true },
+    );
+    if (!file || file.type === "dir" || Array.isArray(file)) return null;
+    if (typeof file.size === "number" && file.size > 512 * 1024) return null;
+    if (!file.content || file.encoding !== "base64") return null;
+    return {
+      bytes: Buffer.from(file.content.replace(/\n/g, ""), "base64"),
+      size: file.size ?? 0,
+    };
+  }
+
+  /** Recursive blob listing for a pinned commit. */
+  async readTree(sha: string) {
+    const commit = await this.request<{ tree: { sha: string } }>(
+      `/git/commits/${sha}`,
+    );
+    const tree = await this.request<{
+      tree?: { path?: string; type?: string; size?: number }[];
+      truncated?: boolean;
+    }>(`/git/trees/${commit.tree.sha}?recursive=1`);
+    return {
+      entries: Array.isArray(tree.tree) ? tree.tree : [],
+      truncated: Boolean(tree.truncated),
+    };
   }
 }

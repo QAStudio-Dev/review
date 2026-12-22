@@ -1,0 +1,15 @@
+{
+  "reason": "A caller change can drop a tax helper whose contract lives in an unchanged file.",
+  "diff": "--- a/src/checkout.ts\n+++ b/src/checkout.ts\n@@ -1,5 +1,5 @@\n import { tax } from './tax.ts';\n \n export function checkout(total: number) {\n-  return total + tax(total);\n+  return total;\n }\n",
+  "expected": [
+    {
+      "path": "src/checkout.ts",
+      "side": "RIGHT",
+      "line": 4,
+      "severity": "high",
+      "issue": "Checkout returns the pre-tax total.",
+      "impact": "Orders omit tax and undercharge the customer.",
+      "fix": "Restore total + tax(total) using the tax helper."
+    }
+  ]
+}
