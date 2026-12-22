@@ -52,7 +52,10 @@ test("prompt enables read-only tools only when asked", () => {
   );
   const request = plan.batches[0]!.request;
   assert.match(prompt(request), /Do not use tools/);
-  assert.match(prompt(request, { fileTools: true }), /read_file, list_dir, and search/);
+  assert.match(
+    prompt(request, { fileTools: true }),
+    /read_file, list_dir, and search/,
+  );
   assert.doesNotMatch(prompt(request, { fileTools: true }), /Do not use tools/);
 });
 
@@ -64,8 +67,76 @@ async function withFakeGitHub(
   t: { after: (fn: () => void) => void },
   files: Record<string, Record<string, string>>,
   links: Record<string, Record<string, string>> = {},
+  options: { truncated?: boolean } = {},
 ) {
   const blobs = new Map<string, string>();
+  const trees = new Map<string, { revision: string; dir: string }>();
+  const remember = (revision: string) => {
+    trees.set(revision === "head" ? head : base, { revision, dir: "" });
+    const paths = [
+      ...Object.keys(files[revision] ?? {}),
+      ...Object.keys(links[revision] ?? {}),
+    ];
+    for (const filePath of Object.keys(files[revision] ?? {})) {
+      blobs.set(blobSha(revision, filePath), files[revision]![filePath]!);
+    }
+    for (const filePath of Object.keys(links[revision] ?? {})) {
+      blobs.set(
+        blobSha(revision, `link:${filePath}`),
+        links[revision]![filePath]!,
+      );
+    }
+    for (const filePath of paths) {
+      const parts = filePath.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const dir = parts.slice(0, i).join("/");
+        trees.set(blobSha(revision, `tree:${dir}`), { revision, dir });
+      }
+    }
+  };
+  remember("base");
+  remember("head");
+  const levelEntries = (revision: string, dir: string) => {
+    const prefix = dir ? `${dir}/` : "";
+    const entries = new Map<
+      string,
+      { path: string; type: string; mode: string; sha: string; size?: number }
+    >();
+    const add = (
+      filePath: string,
+      mode: string,
+      body: string,
+      link: boolean,
+    ) => {
+      if (dir && filePath !== dir && !filePath.startsWith(prefix)) return;
+      const rest = dir ? filePath.slice(prefix.length) : filePath;
+      if (!rest) return;
+      const slash = rest.indexOf("/");
+      if (slash === -1) {
+        entries.set(rest, {
+          path: rest,
+          type: "blob",
+          mode,
+          sha: blobSha(revision, link ? `link:${filePath}` : filePath),
+          size: Buffer.byteLength(body),
+        });
+        return;
+      }
+      const name = rest.slice(0, slash);
+      const child = dir ? `${dir}/${name}` : name;
+      entries.set(name, {
+        path: name,
+        type: "tree",
+        mode: "040000",
+        sha: blobSha(revision, `tree:${child}`),
+      });
+    };
+    for (const [filePath, body] of Object.entries(files[revision] ?? {}))
+      add(filePath, "100644", body, false); // pragma: allowlist secret
+    for (const [filePath, body] of Object.entries(links[revision] ?? {}))
+      add(filePath, "120000", body, true);
+    return [...entries.values()];
+  };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const send = (value: unknown, status = 200) => {
@@ -86,34 +157,36 @@ async function withFakeGitHub(
     }
     const tree = url.pathname.match(/\/git\/trees\/([a-f0-9]{40})$/);
     if (tree) {
-      const revision = tree[1] === head ? "head" : "base";
-      const entries = [
-        ...Object.keys(files[revision] ?? {}).map((filePath) => {
-          const sha = blobSha(revision, filePath);
-          blobs.set(sha, files[revision]![filePath]!);
-          return {
-            path: filePath,
-            type: "blob",
-            mode: "100644",
-            sha,
-            size: Buffer.byteLength(files[revision]![filePath]!),
-          };
-        }),
-        ...Object.keys(links[revision] ?? {}).map((filePath) => {
-          const sha = blobSha(revision, `link:${filePath}`);
-          blobs.set(sha, links[revision]![filePath]!);
-          return {
-            path: filePath,
-            type: "blob",
-            mode: "120000",
-            sha,
-            size: Buffer.byteLength(links[revision]![filePath]!),
-          };
-        }),
-      ];
+      const located = trees.get(tree[1]!);
+      if (!located) return send({ message: "missing" }, 404);
+      const recursive = url.searchParams.get("recursive") === "1";
+      if (recursive) {
+        const entries = options.truncated
+          ? []
+          : [
+              ...Object.keys(files[located.revision] ?? {}).map((filePath) => ({
+                path: filePath,
+                type: "blob",
+                mode: "100644",
+                sha: blobSha(located.revision, filePath),
+                size: Buffer.byteLength(files[located.revision]![filePath]!),
+              })),
+              ...Object.keys(links[located.revision] ?? {}).map((filePath) => ({
+                path: filePath,
+                type: "blob",
+                mode: "120000",
+                sha: blobSha(located.revision, `link:${filePath}`),
+                size: Buffer.byteLength(links[located.revision]![filePath]!),
+              })),
+            ];
+        return send({
+          truncated: Boolean(options.truncated),
+          tree: entries,
+        });
+      }
       return send({
         truncated: false, // pragma: allowlist secret
-        tree: entries,
+        tree: levelEntries(located.revision, located.dir),
       });
     }
     const contents = url.pathname.match(/\/contents\/?(.*)$/);
@@ -121,23 +194,22 @@ async function withFakeGitHub(
       const ref = url.searchParams.get("ref") ?? "";
       const revision = ref === head ? "head" : "base";
       const filePath = decodeURIComponent(contents[1] ?? "");
-      if (!filePath) {
-        return send(
-          Object.keys(files[revision] ?? {}).map((name) => ({
-            type: "file",
-            name,
-            path: name,
-          })),
-        );
+      const body = filePath ? files[revision]?.[filePath] : undefined;
+      if (body != null) {
+        return send({
+          type: "file",
+          encoding: "base64",
+          size: Buffer.byteLength(body),
+          content: Buffer.from(body).toString("base64"),
+        });
       }
-      const body = files[revision]?.[filePath];
-      if (body == null) return send({ message: "missing" }, 404);
-      return send({
-        type: "file",
-        encoding: "base64",
-        size: Buffer.byteLength(body),
-        content: Buffer.from(body).toString("base64"),
-      });
+      const listing = levelEntries(revision, filePath).map((entry) => ({
+        type: entry.type === "tree" ? "dir" : "file",
+        name: entry.path,
+        path: filePath ? `${filePath}/${entry.path}` : entry.path,
+      }));
+      if (!listing.length && filePath) return send({ message: "missing" }, 404);
+      return send(listing);
     }
     send({ message: "no" }, 404);
   });
@@ -170,8 +242,14 @@ test("broker pins reads to base and head and denies secrets", async (t) => {
   });
   const broker = new GitHubFileBroker(client, { base, head });
   broker.beginBatch();
-  assert.match(await broker.call("read_file", { path: "src/tax.ts", revision: "head" }), /0\.2/);
-  assert.match(await broker.call("read_file", { path: "src/tax.ts", revision: "base" }), /0\.1/);
+  assert.match(
+    await broker.call("read_file", { path: "src/tax.ts", revision: "head" }),
+    /0\.2/,
+  );
+  assert.match(
+    await broker.call("read_file", { path: "src/tax.ts", revision: "base" }),
+    /0\.1/,
+  );
   assert.equal(
     await broker.call("read_file", { path: ".env", revision: "head" }),
     "Invalid or denied path.",
@@ -267,6 +345,67 @@ test("broker reads an empty file and refuses a symlink to a secret", async (t) =
   assert.equal(hits, "No matches.");
 });
 
+test("search resolves a directory symlink pathPrefix", async (t) => {
+  const client = await withFakeGitHub(
+    t,
+    {
+      base: {},
+      head: {
+        "git-gui/Makefile": "all:\n\techo Makefile\n",
+      },
+    },
+    {
+      head: {
+        "subprojects/git-gui": "../git-gui",
+      },
+    },
+  );
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch();
+  const hits = await broker.call("search", {
+    query: "Makefile",
+    revision: "head",
+    pathPrefix: "subprojects/git-gui",
+  });
+  assert.match(hits, /git-gui\/Makefile:2/);
+});
+
+test("truncated trees still read files and refuse secret symlinks", async (t) => {
+  const client = await withFakeGitHub(
+    t,
+    {
+      base: {},
+      head: {
+        "src/nested/tax.ts": "export const rate = 0.2;\n",
+        ".env": "SECRET=1\n",
+      },
+    },
+    {
+      head: {
+        "src/leak.ts": "../.env",
+      },
+    },
+    { truncated: true },
+  );
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch();
+  assert.match(
+    await broker.call("read_file", {
+      path: "src/nested/tax.ts",
+      revision: "head",
+    }),
+    /0\.2/,
+  );
+  assert.equal(
+    await broker.call("read_file", { path: "src/leak.ts", revision: "head" }),
+    "File not found, binary, or unreadable.",
+  );
+  assert.match(
+    await broker.call("list_dir", { path: "src", revision: "head" }),
+    /src\/nested/,
+  );
+});
+
 test("openai tool loop reads an unchanged caller before the finding", async (t) => {
   const client = await withFakeGitHub(t, {
     head: {
@@ -292,56 +431,61 @@ test("openai tool loop reads an unchanged caller before the finding", async (t) 
     fix: "Keep calling tax() with the order total.",
   };
   const originalFetch = globalThis.fetch.bind(globalThis);
-  t.mock.method(globalThis, "fetch", async (url: URL | string, init?: RequestInit) => {
-    const href = String(url);
-    if (!href.startsWith("https://model.test/")) return originalFetch(url, init);
-    calls++;
-    const body = JSON.parse(String(init?.body));
-    assert.ok(Array.isArray(body.tools));
-    if (calls === 1) {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: URL | string, init?: RequestInit) => {
+      const href = String(url);
+      if (!href.startsWith("https://model.test/"))
+        return originalFetch(url, init);
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      assert.ok(Array.isArray(body.tools));
+      if (calls === 1) {
+        return Response.json({
+          choices: [
+            {
+              finish_reason: "tool_calls",
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: "call_1",
+                    type: "function",
+                    function: {
+                      name: "read_file",
+                      arguments: JSON.stringify({
+                        path: "src/tax.ts",
+                        revision: "head",
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      const toolMessage = body.messages.find(
+        (message: { role?: string }) => message.role === "tool",
+      );
+      assert.match(String(toolMessage.content), /amount \* 0\.2/);
       return Response.json({
         choices: [
           {
-            finish_reason: "tool_calls",
+            finish_reason: "stop",
             message: {
-              content: null,
-              tool_calls: [
-                {
-                  id: "call_1",
-                  type: "function",
-                  function: {
-                    name: "read_file",
-                    arguments: JSON.stringify({
-                      path: "src/tax.ts",
-                      revision: "head",
-                    }),
-                  },
-                },
-              ],
+              content: JSON.stringify({
+                summary: summaryFixture("Checkout tax"),
+                findings: [finding],
+                resolved: [],
+              }),
             },
           },
         ],
       });
-    }
-    const toolMessage = body.messages.find(
-      (message: { role?: string }) => message.role === "tool",
-    );
-    assert.match(String(toolMessage.content), /amount \* 0\.2/);
-    return Response.json({
-      choices: [
-        {
-          finish_reason: "stop",
-          message: {
-            content: JSON.stringify({
-              summary: summaryFixture("Checkout tax"),
-              findings: [finding],
-              resolved: [],
-            }),
-          },
-        },
-      ],
-    });
-  });
+    },
+  );
   const adapter = createAdapter(
     "openai-compatible",
     "model",
@@ -426,7 +570,9 @@ test("MCP file tools answer overlapping calls with intact frames", async (t) => 
       const length = Number(match[1]);
       const start = headerEnd + 4;
       if (stdout.length < start + length) return;
-      replies.push(JSON.parse(stdout.subarray(start, start + length).toString("utf8")));
+      replies.push(
+        JSON.parse(stdout.subarray(start, start + length).toString("utf8")),
+      );
       stdout = stdout.subarray(start + length);
     }
   });

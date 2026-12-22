@@ -50,7 +50,16 @@ export class GitHubFileBroker implements FileToolBroker {
   private listings = new Map<string, string>();
   private trees = new Map<
     string,
-    { paths: string[]; entries: Map<string, TreeEntry>; truncated: boolean }
+    {
+      root: string;
+      paths: string[];
+      entries: Map<string, TreeEntry>;
+      truncated: boolean;
+    }
+  >();
+  private levels = new Map<
+    string,
+    { entries: Map<string, TreeEntry>; truncated: boolean }
   >();
 
   constructor(
@@ -107,14 +116,19 @@ export class GitHubFileBroker implements FileToolBroker {
     if (cached) return cached;
     const resolved = await this.resolvePath(path, revision, 0);
     if (resolved == null) return "Invalid or denied path.";
-    const listing = await this.client.listContents(resolved, this.sha(revision));
+    const listing = await this.client.listContents(
+      resolved,
+      this.sha(revision),
+    );
     if (!listing) {
       const miss = "Directory not found.";
       this.listings.set(key, miss);
       return miss;
     }
     const lines = listing
-      .filter((entry) => entry.name && !isSensitivePath(entry.path ?? entry.name))
+      .filter(
+        (entry) => entry.name && !isSensitivePath(entry.path ?? entry.name),
+      )
       .slice(0, MAX_LIST_ENTRIES)
       .map((entry) => `${entry.type ?? "file"}\t${entry.path ?? entry.name}`);
     const extra =
@@ -135,11 +149,16 @@ export class GitHubFileBroker implements FileToolBroker {
     const query = rawQuery.trim();
     if (query.length < MIN_SEARCH_QUERY || query.length > MAX_SEARCH_QUERY)
       return "Search query must be 2–200 characters.";
-    const prefix =
+    let prefix =
       rawPrefix == null || rawPrefix === ""
         ? ""
         : normalizeRepoPath(rawPrefix, { allowEmpty: true });
     if (prefix == null) return "Invalid or denied path.";
+    if (prefix) {
+      const resolvedPrefix = await this.resolvePath(prefix, revision, 0);
+      if (resolvedPrefix == null) return "Invalid or denied path.";
+      prefix = resolvedPrefix;
+    }
     const tree = await this.loadTree(revision);
     const needle = query.toLowerCase();
     const candidates = tree.paths.filter((path) => {
@@ -191,14 +210,15 @@ export class GitHubFileBroker implements FileToolBroker {
     const key = `${revision}:${path}`;
     if (this.files.has(key)) return this.files.get(key) ?? null;
     const resolved = await this.resolvePath(path, revision, 0);
-    const text = resolved ? await this.readResolvedFile(resolved, revision) : null;
+    const text = resolved
+      ? await this.readResolvedFile(resolved, revision)
+      : null;
     this.files.set(key, text);
     return text;
   }
 
   private async readResolvedFile(path: string, revision: FileRevision) {
-    const tree = await this.loadTree(revision);
-    const entry = tree.entries.get(path);
+    const entry = await this.entryAt(path, revision);
     if (
       !entry?.sha ||
       entry.type !== "blob" ||
@@ -219,15 +239,11 @@ export class GitHubFileBroker implements FileToolBroker {
   ): Promise<string | null> {
     if (hops > MAX_LINK_HOPS) return null;
     if (!path) return "";
-    const tree = await this.loadTree(revision);
     const parts = path.split("/");
     for (let i = 0; i < parts.length; i++) {
       const current = parts.slice(0, i + 1).join("/");
-      const entry = tree.entries.get(current);
-      if (!entry) {
-        if (tree.truncated) return null;
-        continue;
-      }
+      const entry = await this.entryAt(current, revision);
+      if (!entry) continue;
       if (entry.mode !== "120000") continue;
       if (!entry.sha) return null;
       const blob = await this.client.readBlob(entry.sha);
@@ -239,9 +255,7 @@ export class GitHubFileBroker implements FileToolBroker {
       if (linked == null) return null;
       const rest = parts.slice(i + 1).join("/");
       const next = rest ? (linked ? `${linked}/${rest}` : rest) : linked;
-      const normalized = next
-        ? normalizeRepoPath(next)
-        : "";
+      const normalized = next ? normalizeRepoPath(next) : "";
       if (next && normalized == null) return null;
       return this.resolvePath(normalized ?? "", revision, hops + 1);
     }
@@ -265,8 +279,49 @@ export class GitHubFileBroker implements FileToolBroker {
       )
       .map((entry) => entry.path!)
       .filter((path) => normalizeRepoPath(path));
-    const value = { paths, entries, truncated: tree.truncated };
+    const value = {
+      root: tree.root,
+      paths,
+      entries,
+      truncated: tree.truncated,
+    };
     this.trees.set(revision, value);
+    return value;
+  }
+
+  /** Prefer the recursive listing, then walk one directory at a time if it was truncated. */
+  private async entryAt(path: string, revision: FileRevision) {
+    const tree = await this.loadTree(revision);
+    const cached = tree.entries.get(path);
+    if (cached || !tree.truncated) return cached;
+    let treeSha = tree.root;
+    const parts = path.split("/");
+    let found: TreeEntry | undefined;
+    for (let i = 0; i < parts.length; i++) {
+      const level = await this.loadLevel(treeSha);
+      found = level?.entries.get(parts[i]!);
+      if (!found) return undefined;
+      if (i < parts.length - 1) {
+        if (found.mode === "120000" || found.type !== "tree" || !found.sha)
+          return undefined;
+        treeSha = found.sha;
+      }
+    }
+    if (found?.path) tree.entries.set(path, { ...found, path });
+    return found;
+  }
+
+  private async loadLevel(treeSha: string) {
+    const cached = this.levels.get(treeSha);
+    if (cached) return cached;
+    const tree = await this.client.listTree(treeSha);
+    if (!tree) return undefined;
+    const entries = new Map<string, TreeEntry>();
+    for (const entry of tree.entries as TreeEntry[]) {
+      if (entry.path) entries.set(entry.path, entry);
+    }
+    const value = { entries, truncated: tree.truncated };
+    this.levels.set(treeSha, value);
     return value;
   }
 }

@@ -404,7 +404,6 @@ export class GitHub {
     };
   }
 
-
   /** PR title/body plus linked same-repo issue text (capped; untrusted). */
   async loadPullContext(pr: Pull): Promise<string> {
     const numbers = issueNumbersFromText([pr.title, pr.body], {
@@ -927,7 +926,8 @@ export class GitHub {
       encoding?: string;
       size?: number;
     } | null>(`/git/blobs/${sha}`, { optional: true });
-    if (!blob || blob.content == null || blob.encoding !== "base64") return null;
+    if (!blob || blob.content == null || blob.encoding !== "base64")
+      return null;
     if (typeof blob.size === "number" && blob.size > 512 * 1024) return null;
     return {
       bytes: Buffer.from(blob.content.replace(/\n/g, ""), "base64"),
@@ -950,6 +950,27 @@ export class GitHub {
       }[];
       truncated?: boolean;
     }>(`/git/trees/${commit.tree.sha}?recursive=1`);
+    return {
+      root: commit.tree.sha,
+      entries: Array.isArray(tree.tree) ? tree.tree : [],
+      truncated: Boolean(tree.truncated),
+    };
+  }
+
+  /** One directory level. Used when the recursive listing was truncated. */
+  async listTree(treeSha: string) {
+    if (!/^[a-f0-9]{40}$/.test(treeSha)) return null;
+    const tree = await this.request<{
+      tree?: {
+        path?: string;
+        type?: string;
+        mode?: string;
+        sha?: string;
+        size?: number;
+      }[];
+      truncated?: boolean;
+    } | null>(`/git/trees/${treeSha}`, { optional: true });
+    if (!tree) return null;
     return {
       entries: Array.isArray(tree.tree) ? tree.tree : [],
       truncated: Boolean(tree.truncated),
