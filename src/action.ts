@@ -9,6 +9,11 @@ import {
 } from "./adapters.js";
 import { curatorSchema } from "./core/learnings.js";
 import { GitHub, learnTarget, target } from "./github/client.js";
+import { GitHubFileBroker } from "./github/file-broker.js";
+import {
+  startBrokerServer,
+  type BrokerSession,
+} from "./github/broker-server.js";
 import { learn } from "./github/learn.js";
 import { publish, review } from "./github/review.js";
 import type { Adapter } from "./core/contract.js";
@@ -107,7 +112,8 @@ async function main() {
     output("requests", path);
     return;
   }
-  let adapter: Adapter;
+  let adapter: Adapter | undefined;
+  let brokerSession: BrokerSession | undefined;
   if (mode === "collect") {
     const results = JSON.parse(readFileSync(input("results"), "utf8"));
     if (
@@ -119,20 +125,32 @@ async function main() {
       throw Error("Expected revision-bound custom agent replies.");
     adapter = async () => results.replies.shift();
   } else if (mode === "analyze") {
-    adapter = createAdapter(
-      input("adapter"),
-      input("model"),
-      input("base_url"),
-      input("review_api_key"),
-      undefined,
-      parseTimeoutMs(input("timeout_ms")),
+    brokerSession = await startBrokerServer(
+      new GitHubFileBroker(client, {
+        base: snapshot.base,
+        head: snapshot.head,
+      }),
     );
   } else throw Error("Unknown review mode.");
   try {
+    if (mode === "analyze") {
+      adapter = createAdapter(
+        input("adapter"),
+        input("model"),
+        input("base_url"),
+        input("review_api_key"),
+        undefined,
+        parseTimeoutMs(input("timeout_ms")),
+        brokerSession,
+      );
+    }
+    if (!adapter) throw Error("Unknown review mode.");
     output("report", await review(client, snapshot, adapter));
   } catch (error) {
     await client.upsertProgress({ head: revision.head, phase: "failed" });
     throw error;
+  } finally {
+    await brokerSession?.close();
   }
 }
 

@@ -29,7 +29,8 @@ async function main() {
   qa-review --adapter grok --model MODEL < patch.diff
   qa-review --adapter openai-compatible --model MODEL [--base-url URL]
   qa-review --timeout-ms MS                    Per-request agent budget (default 1800000)
-  qa-review --schema                           Print response JSON Schema`);
+  qa-review --schema                           Print response JSON Schema
+  Local CLI reviews stay diff-only; GitHub Action reviews may use read-only file tools.`);
     return;
   }
   if (values.schema) return schema;

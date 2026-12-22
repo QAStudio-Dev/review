@@ -127,6 +127,7 @@ interface ContentFile {
   content?: string;
   encoding?: string;
   sha?: string;
+  size?: number;
 }
 interface IssueComment {
   id: number;
@@ -203,8 +204,22 @@ function statusRetryDelayMs(res: Response, attempt: number) {
   return retryDelayMs(attempt);
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? Error("The operation was aborted."));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal?.reason ?? Error("The operation was aborted."));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function shouldRetryTransport(method: string, error: unknown) {
@@ -238,6 +253,7 @@ export class GitHub {
       data?: object | null;
       optional?: boolean;
       raw?: boolean;
+      signal?: AbortSignal;
     } = {},
   ): Promise<T> {
     const method =
@@ -263,12 +279,15 @@ export class GitHub {
               ? undefined
               : JSON.stringify(options.data),
           redirect: "error",
-          signal: AbortSignal.timeout(30000),
+          signal: options.signal
+            ? AbortSignal.any([AbortSignal.timeout(30000), options.signal])
+            : AbortSignal.timeout(30000),
         });
       } catch (error) {
         lastError = error;
+        if (options.signal?.aborted) throw error;
         if (attempt < maxAttempts && shouldRetryTransport(method, error)) {
-          await sleep(retryDelayMs(attempt));
+          await sleep(retryDelayMs(attempt), options.signal);
           continue;
         }
         throw Error(
@@ -288,7 +307,7 @@ export class GitHub {
           (isIdempotentGitHubMethod(method) &&
             isTransientGitHubStatus(res.status)))
       ) {
-        await sleep(statusRetryDelayMs(res, attempt));
+        await sleep(statusRetryDelayMs(res, attempt), options.signal);
         continue;
       }
       if (!res.ok)
@@ -402,7 +421,6 @@ export class GitHub {
       summary: data?.summary,
     };
   }
-
 
   /** PR title/body plus linked same-repo issue text (capped; untrusted). */
   async loadPullContext(pr: Pull): Promise<string> {
@@ -880,5 +898,101 @@ export class GitHub {
       `/compare/${base}...${head}?per_page=1`,
     );
     return (files ?? []).map((f) => f.filename);
+  }
+
+  /** List a directory at a pinned commit. Empty path is the repository root. */
+  async listContents(path: string, ref: string, signal?: AbortSignal) {
+    const encoded = path
+      .split("/")
+      .filter(Boolean)
+      .map((part) => encodeURIComponent(part))
+      .join("/");
+    const listing = await this.request<ContentFile[] | ContentFile | null>(
+      encoded ? `/contents/${encoded}?ref=${ref}` : `/contents?ref=${ref}`,
+      { optional: true, signal },
+    );
+    if (!listing || !Array.isArray(listing)) return null;
+    return listing;
+  }
+
+  /** Read one file at a pinned commit. Directories and missing files return null. */
+  async readFile(path: string, ref: string) {
+    const encoded = path
+      .split("/")
+      .filter(Boolean)
+      .map((part) => encodeURIComponent(part))
+      .join("/");
+    if (!encoded) return null;
+    const file = await this.request<ContentFile | null>(
+      `/contents/${encoded}?ref=${ref}`,
+      { optional: true },
+    );
+    if (!file || file.type === "dir" || Array.isArray(file)) return null;
+    if (typeof file.size === "number" && file.size > 512 * 1024) return null;
+    if (file.content == null || file.encoding !== "base64") return null;
+    return {
+      bytes: Buffer.from(file.content.replace(/\n/g, ""), "base64"),
+      size: file.size ?? 0,
+    };
+  }
+
+  /** Read one git blob. Symlink blobs contain the target path, not the followed file. */
+  async readBlob(sha: string, signal?: AbortSignal) {
+    if (!/^[a-f0-9]{40}$/.test(sha)) return null;
+    const blob = await this.request<{
+      content?: string;
+      encoding?: string;
+      size?: number;
+    } | null>(`/git/blobs/${sha}`, { optional: true, signal });
+    if (!blob || blob.content == null || blob.encoding !== "base64")
+      return null;
+    if (typeof blob.size === "number" && blob.size > 512 * 1024) return null;
+    return {
+      bytes: Buffer.from(blob.content.replace(/\n/g, ""), "base64"),
+      size: blob.size ?? 0,
+    };
+  }
+
+  /** Recursive blob listing for a pinned commit. */
+  async readTree(sha: string, signal?: AbortSignal) {
+    const commit = await this.request<{ tree: { sha: string } }>(
+      `/git/commits/${sha}`,
+      { signal },
+    );
+    const tree = await this.request<{
+      tree?: {
+        path?: string;
+        type?: string;
+        mode?: string;
+        sha?: string;
+        size?: number;
+      }[];
+      truncated?: boolean;
+    }>(`/git/trees/${commit.tree.sha}?recursive=1`, { signal });
+    return {
+      root: commit.tree.sha,
+      entries: Array.isArray(tree.tree) ? tree.tree : [],
+      truncated: Boolean(tree.truncated),
+    };
+  }
+
+  /** One directory level. Used when the recursive listing was truncated. */
+  async listTree(treeSha: string, signal?: AbortSignal) {
+    if (!/^[a-f0-9]{40}$/.test(treeSha)) return null;
+    const tree = await this.request<{
+      tree?: {
+        path?: string;
+        type?: string;
+        mode?: string;
+        sha?: string;
+        size?: number;
+      }[];
+      truncated?: boolean;
+    } | null>(`/git/trees/${treeSha}`, { optional: true, signal });
+    if (!tree) return null;
+    return {
+      entries: Array.isArray(tree.tree) ? tree.tree : [],
+      truncated: Boolean(tree.truncated),
+    };
   }
 }

@@ -50,8 +50,9 @@ Do not pin @main. Only use a full 40-character commit SHA if the user explicitly
    - Only create/update it when useful (repo-specific guidance, ignore globs, severity).
    - Keep guidance short (under ~2000 characters), correctness-focused, not style nits.
    - For Svelte/SvelteKit repos, start from examples/svelte-guidance.yml and tailor to this codebase.
-6. If the repo uses Prettier (or another Markdown formatter) that would rewrite `.qastudio/learnings/*.md`, add `.qastudio/` to `.prettierignore` (or the equivalent ignore list). Learnings are machine-generated; do not try to reformat them to match local Prettier options.
-5. Do not check out untrusted PR code in the caller. Do not enable sending secrets to fork PRs. Do not add a GitHub App, PAT for routine review, or third-party hosted reviewer.
+5. If the repo uses Prettier (or another Markdown formatter) that would rewrite `.qastudio/learnings/*.md`, add `.qastudio/` to `.prettierignore` (or the equivalent ignore list). Learnings are machine-generated; do not try to reformat them to match local Prettier options.
+6. Do not check out untrusted PR code in the caller. Do not enable sending secrets to fork PRs. Do not add a GitHub App, PAT for routine review, or third-party hosted reviewer.
+7. The shared Action may read unchanged repository files at the pinned base and head SHAs through parent-mediated read-only tools and send those contents to the chosen provider. Do not add a consumer flag or extra permissions for that; `contents: read` is already required.
 
 ## After writing files
 - Open a PR (or commit on a branch) that only adds the workflow and optional `.qastudio/review.yml`.

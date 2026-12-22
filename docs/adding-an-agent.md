@@ -38,7 +38,7 @@ Copy the [reusable workflow](../.github/workflows/review.yml) into a trusted rep
     results: ${{ runner.temp }}/replies.json
 ```
 
-For a composite action, its wrapper step can run `node "$GITHUB_ACTION_PATH/wrap.mjs" < "$REQUESTS" > "$RESULTS"` with `shell: bash`. No diff or credential belongs in shell arguments, logs, job outputs or artifacts. Use a fresh working directory, an allowlisted environment and no shell, filesystem, network tools or subagents for the model. A custom adapter is trusted code: it must enforce its own timeouts and tool restrictions. If processing several batches, stop promptly on cancellation.
+For a composite action, its wrapper step can run `node "$GITHUB_ACTION_PATH/wrap.mjs" < "$REQUESTS" > "$RESULTS"` with `shell: bash`. No diff or credential belongs in shell arguments, logs, job outputs or artifacts. Use a fresh working directory, an allowlisted environment and no shell, filesystem, network tools or subagents for the model. Built-in Action adapters may use only the parent-mediated read-only file tools; custom `prepare` / `collect` wrappers stay one-shot and tools-off. A custom adapter is trusted code: it must enforce its own timeouts and tool restrictions. If processing several batches, stop promptly on cancellation.
 
 ## Contribute a built-in adapter
 

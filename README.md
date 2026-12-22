@@ -75,7 +75,7 @@ secrets:
 
 `timeout_ms` caps each agent batch, not the whole job. Large PRs may run several batches; keep the reusable workflow’s analyze `timeout-minutes` above `timeout_ms × maxRequests`.
 
-Grok runs via the [Grok Build TypeScript SDK](https://docs.grok.com/build/agents-window/sdk/typescript) on the runner (tools / MCP / subagents off). The npm package is still `@cursor/sdk`. Model usage and runner time can incur charges. Only enable automatic reviews where branch writers are trusted.
+Grok runs via the [Grok Build TypeScript SDK](https://docs.grok.com/build/agents-window/sdk/typescript) on the runner. Built-in shell, edit, and subagent tools stay off. The Action may offer three parent-mediated read-only tools (`read_file`, `list_dir`, `search`) so the model can inspect unchanged callers and full files at the pinned base and head SHAs. The model process never receives the GitHub token. The npm package is still `@cursor/sdk`. Model usage and runner time can incur charges. Only enable automatic reviews where branch writers are trusted.
 
 ## Pin the workflow
 
@@ -173,7 +173,7 @@ Matching paths get built-in **Framework notes** (do not count against `guidance`
 
 Analyze also injects **PR title, description, and linked same-repo issue text** (capped, labeled untrusted). Large PRs prioritize high-risk paths (auth, schema, public API, reporters) when `maxRequests` / `maxInputBytes` force partial coverage.
 
-The reviewer uses GitHub’s `base...head` compare (up to 300 files), not a full working tree. Binaries, incomplete patches, common generated paths, lockfiles, and a few sensitive filenames are skipped. Batches hold whole hunks up to 48,000 bytes. Skipped paths show under **Coverage**. Unplaceable findings appear with unverified locations.
+The reviewer uses GitHub’s `base...head` compare (up to 300 files) for the patch, then may read other repository files at the pinned base or head SHA through the read-only tools above. It does not check out a working tree. Binaries, incomplete patches, common generated paths, lockfiles, and a few sensitive filenames are skipped in the diff. File tools separately deny traversal, secret filenames, binaries, and oversized files; they can still read ordinary text lockfiles or generated files that the diff skipped. Batches hold whole hunks up to 48,000 bytes. Skipped paths show under **Coverage**. Unplaceable findings appear with unverified locations. File-tool reads are capped per batch and are sent to the chosen provider with the rest of the review input. Local CLI reviews stay diff-only.
 
 ## Try it locally
 

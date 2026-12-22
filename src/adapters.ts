@@ -1,10 +1,16 @@
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prompt, schema, type Adapter } from "./core/contract.js";
+import {
+  FILE_TOOL_NAMES,
+  MAX_TOOL_CALLS,
+  fileToolDefinitions,
+} from "./core/file-tools.js";
 import { parseModelJson } from "./core/model-json.js";
+import type { BrokerSession } from "./github/broker-server.js";
 
 const runtimes = fileURLToPath(new URL("../runtimes/", import.meta.url));
 const installTimeoutMs = 120000;
@@ -111,6 +117,8 @@ export function describeAgentFailure(
   if (err) {
     if (err.code === "ETIMEDOUT" || /ETIMEDOUT/i.test(err.message))
       return `${name} timed out after ${budgetMs}ms.`;
+    if (err.code === "ENOBUFS")
+      return `${name} failed (output exceeded the review limit).`;
     return `${name} failed to start (${errnoDetail(err)}).`;
   }
   if (child.signal === "SIGKILL")
@@ -139,11 +147,16 @@ export function installRuntime(name: string) {
   if (result.status !== 0) throw Error(`Unable to install ${name} runtime.`);
 }
 
+const CLAUDE_FILE_TOOLS = FILE_TOOL_NAMES.map(
+  (name) => `mcp__qa_review__${name}`,
+).join(",");
+
 export function cliSpec(
   name: string,
   model: string,
   text: string,
   outputSchema: object = schema,
+  options: { mcpConfigPath?: string } = {},
 ) {
   if (name === "grok")
     return {
@@ -151,46 +164,171 @@ export function cliSpec(
       args: [join(runtimes, "grok/agent.mjs")],
       input: JSON.stringify({ model, prompt: text }),
     };
+  const args = [
+    "--bare",
+    "-p",
+    "--model",
+    model,
+    "--no-session-persistence",
+    "--tools",
+    "",
+    "--strict-mcp-config",
+  ];
+  if (options.mcpConfigPath) {
+    args.push(
+      "--mcp-config",
+      options.mcpConfigPath,
+      "--allowedTools",
+      CLAUDE_FILE_TOOLS,
+    );
+  } else {
+    args.push("--disallowedTools", "mcp__*");
+  }
+  args.push(
+    "--output-format",
+    "json",
+    "--json-schema",
+    JSON.stringify(outputSchema),
+  );
   return {
-    command: join(runtimes, "claude-code/node_modules/.bin/claude"),
-    args: [
-      "--bare",
-      "-p",
-      "--model",
-      model,
-      "--no-session-persistence",
-      "--tools",
-      "",
-      "--strict-mcp-config",
-      "--disallowedTools",
-      "mcp__*",
-      "--output-format",
-      "json",
-      "--json-schema",
-      JSON.stringify(outputSchema),
-    ],
+    command:
+      process.env.QA_REVIEW_CLAUDE_BIN ||
+      join(runtimes, "claude-code/node_modules/.bin/claude"),
+    args,
     input: text,
   };
 }
 
-function agent(
+async function runChild(
+  command: string,
+  args: string[],
+  options: {
+    cwd: string;
+    input: string;
+    env: NodeJS.ProcessEnv;
+    timeout: number;
+  },
+) {
+  return await new Promise<{
+    error?: NodeJS.ErrnoException;
+    status: number | null;
+    signal: NodeJS.Signals | null;
+    stdout: string;
+    stderr: string;
+  }>((resolve) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false; // pragma: allowlist secret
+    let timedOut = false; // pragma: allowlist secret
+    let overflow = false; // pragma: allowlist secret
+    const finish = (result: {
+      error?: NodeJS.ErrnoException;
+      status: number | null;
+      signal: NodeJS.Signals | null;
+      stdout: string;
+      stderr: string;
+    }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, options.timeout);
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdoutBytes += Buffer.byteLength(chunk);
+      stdout += chunk;
+      if (stdoutBytes > maxBuffer) {
+        overflow = true;
+        child.kill("SIGKILL");
+      }
+    });
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderrBytes += Buffer.byteLength(chunk);
+      stderr += chunk;
+      if (stderrBytes > maxBuffer) {
+        overflow = true;
+        child.kill("SIGKILL");
+      }
+    });
+    child.stdin?.on("error", () => {});
+    child.on("error", (error) => {
+      finish({
+        error,
+        status: null,
+        signal: null,
+        stdout,
+        stderr,
+      });
+    });
+    child.on("close", (status, signal) => {
+      finish({
+        error: timedOut
+          ? Object.assign(new Error("timed out"), { code: "ETIMEDOUT" })
+          : overflow
+            ? Object.assign(new Error("output exceeded limit"), {
+                code: "ENOBUFS",
+              })
+            : undefined,
+        status,
+        signal,
+        stdout,
+        stderr,
+      });
+    });
+    child.stdin?.end(options.input);
+  });
+}
+
+async function agent(
   name: string,
   model: string,
   text: string,
   key: string,
   budgetMs: number,
   outputSchema: object = schema,
+  broker?: BrokerSession,
 ) {
   const dir = mkdtempSync(join(tmpdir(), "qa-review-"));
   try {
-    const { command, args, input } = cliSpec(name, model, text, outputSchema);
-    const child = spawnSync(command, args, {
+    let mcpConfigPath: string | undefined;
+    if (broker && name === "claude-code") {
+      mcpConfigPath = join(dir, "mcp.json");
+      writeFileSync(
+        mcpConfigPath,
+        JSON.stringify({
+          mcpServers: {
+            qa_review: {
+              command: process.execPath,
+              args: [join(runtimes, "file-tools/mcp.mjs")],
+              env: {
+                QA_REVIEW_BROKER_URL: broker.url,
+                QA_REVIEW_BROKER_TOKEN: broker.token,
+              },
+            },
+          },
+        }),
+        { mode: 0o600 },
+      );
+    }
+    const { command, args, input } = cliSpec(name, model, text, outputSchema, {
+      mcpConfigPath,
+    });
+    const child = await runChild(command, args, {
       cwd: dir,
       input,
-      encoding: "utf8",
       timeout: budgetMs,
-      killSignal: "SIGKILL",
-      maxBuffer,
       env: {
         PATH: process.env.PATH,
         HOME: dir,
@@ -199,6 +337,12 @@ function agent(
         DISABLE_AUTOUPDATER: "1",
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         [keyNames.get(name)!]: key,
+        ...(broker
+          ? {
+              QA_REVIEW_BROKER_URL: broker.url,
+              QA_REVIEW_BROKER_TOKEN: broker.token,
+            }
+          : {}),
       },
     });
     if (child.error || child.status !== 0)
@@ -229,13 +373,7 @@ function agent(
   }
 }
 
-async function completion(
-  base: string,
-  model: string,
-  text: string,
-  key: string,
-  budgetMs: number,
-) {
+function completionUrl(base: string) {
   const url = new URL(base || "https://api.openai.com/v1");
   if (
     url.protocol !== "https:" &&
@@ -247,19 +385,10 @@ async function completion(
     throw new AdapterError("Use HTTPS or a loopback endpoint.");
   }
   url.pathname = url.pathname.replace(/\/+$/, "") + "/chat/completions";
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${key}`,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "user", content: text }],
-    }),
-    redirect: "error",
-    signal: AbortSignal.timeout(budgetMs),
-  });
+  return url;
+}
+
+async function readCompletion(res: Response) {
   if (!res.ok)
     throw new AdapterError(`Model endpoint returned HTTP ${res.status}.`);
   const buffers: Uint8Array[] = [];
@@ -269,22 +398,104 @@ async function completion(
     if (size > maxBuffer) throw Error("Oversized model response.");
     buffers.push(part);
   }
-  const result = JSON.parse(Buffer.concat(buffers).toString());
-  const choice = result.choices[0];
-  if (choice.finish_reason && choice.finish_reason !== "stop")
-    throw Error("Incomplete review.");
-  try {
-    return {
-      review: parseModelJson(choice.message.content),
-      tokens: result.usage?.total_tokens,
-    };
-  } catch (error) {
-    throw new AdapterError(
-      `openai-compatible failed (model JSON: ${sanitizeFailureDetail(
-        error instanceof Error ? error.message : String(error),
-      )}).`,
-    );
+  return JSON.parse(Buffer.concat(buffers).toString());
+}
+
+async function completion(
+  base: string,
+  model: string,
+  text: string,
+  key: string,
+  budgetMs: number,
+  broker?: BrokerSession,
+) {
+  const url = completionUrl(base);
+  const messages: Record<string, unknown>[] = [{ role: "user", content: text }];
+  const tools = broker
+    ? fileToolDefinitions.map((tool) => ({
+        type: "function",
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.inputSchema,
+        },
+      }))
+    : undefined;
+  let tokens = 0;
+  const deadline = Date.now() + budgetMs;
+  for (let round = 0; round <= MAX_TOOL_CALLS; round++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0)
+      throw new AdapterError(
+        `openai-compatible timed out after ${budgetMs}ms.`,
+      );
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        ...(tools ? { tools } : {}),
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(remaining),
+    });
+    const result = await readCompletion(res);
+    if (Number.isFinite(result.usage?.total_tokens))
+      tokens += result.usage.total_tokens;
+    const choice = result.choices[0];
+    const toolCalls = choice?.message?.tool_calls;
+    if (broker && Array.isArray(toolCalls) && toolCalls.length) {
+      messages.push({
+        role: "assistant",
+        content: choice.message.content ?? null,
+        tool_calls: toolCalls,
+      });
+      for (const call of toolCalls) {
+        const name = call?.function?.name;
+        let args: unknown = {};
+        try {
+          args = call?.function?.arguments
+            ? JSON.parse(call.function.arguments)
+            : {};
+        } catch {
+          args = {};
+        }
+        const output =
+          typeof name === "string"
+            ? await broker.broker.call(name, args)
+            : "Unknown tool.";
+        if (Date.now() >= deadline)
+          throw new AdapterError(
+            `openai-compatible timed out after ${budgetMs}ms.`,
+          );
+        messages.push({
+          role: "tool",
+          tool_call_id: call?.id ?? "",
+          content: output,
+        });
+      }
+      continue;
+    }
+    if (choice.finish_reason && choice.finish_reason !== "stop")
+      throw Error("Incomplete review.");
+    try {
+      return {
+        review: parseModelJson(choice.message.content),
+        tokens: tokens || result.usage?.total_tokens,
+      };
+    } catch (error) {
+      throw new AdapterError(
+        `openai-compatible failed (model JSON: ${sanitizeFailureDetail(
+          error instanceof Error ? error.message : String(error),
+        )}).`,
+      );
+    }
   }
+  throw new AdapterError("openai-compatible failed (tool call limit).");
 }
 
 function resolveAdapter(
@@ -312,11 +523,13 @@ export function createAdapter(
   apiKey?: string,
   onUsage?: (tokens: number) => void,
   timeoutMs = DEFAULT_AGENT_TIMEOUT_MS,
+  broker?: BrokerSession,
 ): Adapter {
   const resolved = resolveAdapter(name, model, base, apiKey, timeoutMs);
   return async (request) => {
     try {
-      const text = prompt(request);
+      broker?.broker.beginBatch(Date.now() + resolved.budgetMs);
+      const text = prompt(request, { fileTools: Boolean(broker) });
       const result =
         resolved.name === "openai-compatible"
           ? await completion(
@@ -325,13 +538,16 @@ export function createAdapter(
               text,
               resolved.key,
               resolved.budgetMs,
+              broker,
             )
-          : agent(
+          : await agent(
               resolved.name,
               resolved.model,
               text,
               resolved.key,
               resolved.budgetMs,
+              schema,
+              broker,
             );
       if (Number.isFinite(result.tokens)) onUsage?.(result.tokens);
       return result.review;
@@ -365,7 +581,7 @@ export function createJsonAdapter(
               resolved.key,
               resolved.budgetMs,
             )
-          : agent(
+          : await agent(
               resolved.name,
               resolved.model,
               text,

@@ -15,7 +15,8 @@
     "schemas",
     "evals/cases",
     "runtimes/*/package*.json",
-    "runtimes/grok/agent.mjs"
+    "runtimes/grok/agent.mjs",
+    "runtimes/file-tools/*.mjs"
   ],
   "scripts": {
     "build": "node build.mjs",
