@@ -10,6 +10,7 @@ export const MAX_TOOL_OUTPUT_BYTES = 96 * 1024;
 export const MAX_TOOL_CALLS = 12;
 export const MAX_LIST_ENTRIES = 100;
 export const MAX_SEARCH_FILES = 20;
+export const MAX_SEARCH_SCAN = 80;
 export const MAX_SEARCH_HITS = 40;
 export const MAX_SEARCH_QUERY = 200;
 export const MIN_SEARCH_QUERY = 2;

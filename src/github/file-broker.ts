@@ -4,6 +4,7 @@ import {
   MAX_READ_BYTES,
   MAX_SEARCH_FILES,
   MAX_SEARCH_HITS,
+  MAX_SEARCH_SCAN,
   MAX_SEARCH_QUERY,
   MIN_SEARCH_QUERY,
   chargeToolBudget,
@@ -147,12 +148,26 @@ export class GitHubFileBroker implements FileToolBroker {
       return path === prefix || path.startsWith(prefix + "/");
     });
     const hits: string[] = [];
-    let fetched = 0;
+    let scanned = 0;
+    let read = 0;
     for (const path of candidates) {
-      if (fetched >= MAX_SEARCH_FILES || hits.length >= MAX_SEARCH_HITS) break;
-      fetched++;
+      if (
+        read >= MAX_SEARCH_FILES ||
+        scanned >= MAX_SEARCH_SCAN ||
+        hits.length >= MAX_SEARCH_HITS
+      )
+        break;
+      scanned++;
+      const entry = tree.entries.get(path);
+      if (
+        entry?.mode !== "120000" &&
+        typeof entry?.size === "number" &&
+        entry.size > MAX_FILE_BYTES
+      )
+        continue;
       const text = await this.loadFile(path, revision);
       if (text == null) continue;
+      read++;
       const lines = text.split("\n");
       for (let i = 0; i < lines.length; i++) {
         if (!lines[i]!.toLowerCase().includes(needle)) continue;
@@ -162,8 +177,11 @@ export class GitHubFileBroker implements FileToolBroker {
     }
     const notes: string[] = [];
     if (tree.truncated) notes.push("repository tree listing was truncated");
-    if (fetched >= MAX_SEARCH_FILES && candidates.length > fetched)
-      notes.push(`scanned first ${MAX_SEARCH_FILES} matching files`);
+    if (
+      (read >= MAX_SEARCH_FILES || scanned >= MAX_SEARCH_SCAN) &&
+      scanned < candidates.length
+    )
+      notes.push(`scanned first ${scanned} matching files`);
     if (hits.length >= MAX_SEARCH_HITS) notes.push("hit limit reached");
     const body = hits.join("\n") || "No matches.";
     return notes.length ? `${body}\n[${notes.join("; ")}]` : body;

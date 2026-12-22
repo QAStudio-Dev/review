@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -210,6 +211,23 @@ test("search stops after the capped file scan", async (t) => {
   assert.match(hits, /scanned first 20 matching files/);
 });
 
+test("search skips unreadable files without using the text-file budget", async (t) => {
+  const client = await withFakeGitHub(t, {
+    base: {},
+    head: {
+      "src/a-binary.ts": "nope\0binary",
+      "src/z-match.ts": "const needle = 1;\n",
+    },
+  });
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch();
+  const hits = await broker.call("search", {
+    query: "needle",
+    revision: "head",
+  });
+  assert.match(hits, /src\/z-match\.ts:1/);
+});
+
 test("broker reads an empty file and refuses a symlink to a secret", async (t) => {
   const client = await withFakeGitHub(
     t,
@@ -347,4 +365,80 @@ test("openai tool loop reads an unchanged caller before the finding", async (t) 
   const report = await analyze(plan, readConfig(), adapter);
   assert.equal(calls, 2);
   assert.deepEqual(report.findings, [finding]);
+});
+
+test("MCP file tools answer overlapping calls with intact frames", async (t) => {
+  const session = await startBrokerServer({
+    beginBatch() {},
+    async call(name) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return name;
+    },
+  });
+  t.after(() => {
+    void session.close();
+  });
+  const child = spawn(process.execPath, ["runtimes/file-tools/mcp.mjs"], {
+    env: {
+      PATH: process.env.PATH,
+      QA_REVIEW_BROKER_URL: session.url,
+      QA_REVIEW_BROKER_TOKEN: session.token,
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  t.after(() => {
+    child.kill("SIGKILL");
+  });
+  const frame = (message: unknown) => {
+    const payload = Buffer.from(JSON.stringify(message));
+    return Buffer.concat([
+      Buffer.from(`Content-Length: ${payload.length}\r\n\r\n`),
+      payload,
+    ]);
+  };
+  child.stdin!.write(
+    Buffer.concat([
+      frame({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "read_file", arguments: {} },
+      }),
+      frame({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "list_dir", arguments: {} },
+      }),
+    ]),
+  );
+  let stdout = Buffer.alloc(0);
+  const replies: { id?: number; result?: { content?: { text?: string }[] } }[] =
+    [];
+  child.stdout!.on("data", (chunk: Buffer) => {
+    stdout = Buffer.concat([stdout, chunk]);
+    while (true) {
+      const headerEnd = stdout.indexOf("\r\n\r\n");
+      if (headerEnd < 0) return;
+      const header = stdout.subarray(0, headerEnd).toString("utf8");
+      const match = header.match(/Content-Length:\s*(\d+)/i);
+      assert.ok(match);
+      const length = Number(match[1]);
+      const start = headerEnd + 4;
+      if (stdout.length < start + length) return;
+      replies.push(JSON.parse(stdout.subarray(start, start + length).toString("utf8")));
+      stdout = stdout.subarray(start + length);
+    }
+  });
+  const deadline = Date.now() + 2000;
+  while (replies.length < 2 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(
+    replies.map((reply) => [reply.id, reply.result?.content?.[0]?.text]),
+    [
+      [1, "read_file"],
+      [2, "list_dir"],
+    ],
+  );
 });

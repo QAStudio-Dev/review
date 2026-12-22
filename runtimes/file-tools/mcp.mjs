@@ -49,13 +49,17 @@ const tools = [
 ];
 
 function send(message) {
-  const json = JSON.stringify(message);
-  const payload = Buffer.from(json, "utf8");
-  process.stdout.write(`Content-Length: ${payload.length}\r\n\r\n`);
-  process.stdout.write(payload);
+  const payload = Buffer.from(JSON.stringify(message), "utf8");
+  process.stdout.write(
+    Buffer.concat([
+      Buffer.from(`Content-Length: ${payload.length}\r\n\r\n`),
+      payload,
+    ]),
+  );
 }
 
 let buffer = Buffer.alloc(0);
+let queue = Promise.resolve();
 process.stdin.on("data", (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
   while (true) {
@@ -73,7 +77,8 @@ process.stdin.on("data", (chunk) => {
     const raw = buffer.subarray(start, start + length).toString("utf8");
     buffer = buffer.subarray(start + length);
     try {
-      void handle(JSON.parse(raw));
+      const message = JSON.parse(raw);
+      queue = queue.then(() => handle(message), () => handle(message));
     } catch {
       // Drop malformed frames; the parent still owns the review timeout.
     }
