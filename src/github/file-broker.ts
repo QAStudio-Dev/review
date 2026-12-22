@@ -10,6 +10,7 @@ import {
   chargeToolBudget,
   clipUtf8,
   createToolBudget,
+  reserveToolCall,
   decodeUtf8File,
   isFileToolName,
   isSensitivePath,
@@ -22,7 +23,7 @@ import {
 import type { GitHub } from "./client.js";
 
 export interface FileToolBroker {
-  beginBatch(): void;
+  beginBatch(deadline?: number): void;
   call(name: string, args: unknown): Promise<string>;
 }
 
@@ -67,19 +68,34 @@ export class GitHubFileBroker implements FileToolBroker {
     private shas: { base: string; head: string },
   ) {}
 
-  beginBatch() {
+  private deadline = 0;
+
+  beginBatch(deadline = 0) {
     this.budget = createToolBudget();
+    this.deadline = deadline;
   }
 
   async call(name: string, args: unknown): Promise<string> {
     if (!isFileToolName(name)) return "Unknown tool.";
+    if (!reserveToolCall(this.budget))
+      return "Tool call limit reached for this review batch.";
     try {
+      this.requestSignal();
       const raw = await this.dispatch(name, asRecord(args));
       const charged = chargeToolBudget(this.budget, raw);
       return charged.ok ? charged.text : charged.error;
     } catch {
-      return "File tool failed.";
+      return this.deadline && Date.now() >= this.deadline
+        ? "File tool timed out."
+        : "File tool failed.";
     }
+  }
+
+  private requestSignal() {
+    if (!this.deadline) return undefined;
+    const remaining = this.deadline - Date.now();
+    if (remaining <= 0) throw Error("File tool timed out.");
+    return AbortSignal.timeout(remaining);
   }
 
   private sha(revision: FileRevision) {
@@ -119,6 +135,7 @@ export class GitHubFileBroker implements FileToolBroker {
     const listing = await this.client.listContents(
       resolved,
       this.sha(revision),
+      this.requestSignal(),
     );
     if (!listing) {
       const miss = "Directory not found.";
@@ -226,7 +243,7 @@ export class GitHubFileBroker implements FileToolBroker {
       (typeof entry.size === "number" && entry.size > MAX_FILE_BYTES)
     )
       return null;
-    const file = await this.client.readBlob(entry.sha);
+    const file = await this.client.readBlob(entry.sha, this.requestSignal());
     if (!file || file.size > MAX_FILE_BYTES) return null;
     return decodeUtf8File(file.bytes);
   }
@@ -246,7 +263,7 @@ export class GitHubFileBroker implements FileToolBroker {
       if (!entry) continue;
       if (entry.mode !== "120000") continue;
       if (!entry.sha) return null;
-      const blob = await this.client.readBlob(entry.sha);
+      const blob = await this.client.readBlob(entry.sha, this.requestSignal());
       if (!blob || blob.size > 1024) return null;
       const raw = decodeUtf8File(blob.bytes);
       if (raw == null) return null;
@@ -265,7 +282,10 @@ export class GitHubFileBroker implements FileToolBroker {
   private async loadTree(revision: FileRevision) {
     const cached = this.trees.get(revision);
     if (cached) return cached;
-    const tree = await this.client.readTree(this.sha(revision));
+    const tree = await this.client.readTree(
+      this.sha(revision),
+      this.requestSignal(),
+    );
     const entries = new Map<string, TreeEntry>();
     for (const entry of tree.entries as TreeEntry[]) {
       if (entry.path) entries.set(entry.path, entry);
@@ -314,7 +334,7 @@ export class GitHubFileBroker implements FileToolBroker {
   private async loadLevel(treeSha: string) {
     const cached = this.levels.get(treeSha);
     if (cached) return cached;
-    const tree = await this.client.listTree(treeSha);
+    const tree = await this.client.listTree(treeSha, this.requestSignal());
     if (!tree) return undefined;
     const entries = new Map<string, TreeEntry>();
     for (const entry of tree.entries as TreeEntry[]) {

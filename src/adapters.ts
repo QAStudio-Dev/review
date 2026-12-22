@@ -191,7 +191,9 @@ export function cliSpec(
     JSON.stringify(outputSchema),
   );
   return {
-    command: join(runtimes, "claude-code/node_modules/.bin/claude"),
+    command:
+      process.env.QA_REVIEW_CLAUDE_BIN ||
+      join(runtimes, "claude-code/node_modules/.bin/claude"),
     args,
     input: text,
   };
@@ -240,18 +242,20 @@ async function runChild(
       timedOut = true;
       child.kill("SIGKILL");
     }, options.timeout);
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => {
-      stdout += chunk;
-      if (stdout.length > maxBuffer) {
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdoutBytes += chunk.length;
+      stdout += chunk.toString("utf8");
+      if (stdoutBytes > maxBuffer) {
         overflow = true;
         child.kill("SIGKILL");
       }
     });
-    child.stderr?.on("data", (chunk: string) => {
-      stderr += chunk;
-      if (stderr.length > maxBuffer) {
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderrBytes += chunk.length;
+      stderr += chunk.toString("utf8");
+      if (stderrBytes > maxBuffer) {
         overflow = true;
         child.kill("SIGKILL");
       }
@@ -462,6 +466,10 @@ async function completion(
           typeof name === "string"
             ? await broker.broker.call(name, args)
             : "Unknown tool.";
+        if (Date.now() >= deadline)
+          throw new AdapterError(
+            `openai-compatible timed out after ${budgetMs}ms.`,
+          );
         messages.push({
           role: "tool",
           tool_call_id: call?.id ?? "",
@@ -518,7 +526,7 @@ export function createAdapter(
   const resolved = resolveAdapter(name, model, base, apiKey, timeoutMs);
   return async (request) => {
     try {
-      broker?.broker.beginBatch();
+      broker?.broker.beginBatch(Date.now() + resolved.budgetMs);
       const text = prompt(request, { fileTools: Boolean(broker) });
       const result =
         resolved.name === "openai-compatible"

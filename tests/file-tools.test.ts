@@ -7,10 +7,12 @@ import { once } from "node:events";
 import {
   MAX_SEARCH_FILES,
   MAX_TOOL_CALLS,
+  MAX_TOOL_OUTPUT_BYTES,
   chargeToolBudget,
   createToolBudget,
   isSensitivePath,
   normalizeRepoPath,
+  reserveToolCall,
 } from "../src/core/file-tools.js";
 import { prompt, readConfig } from "../src/core/contract.js";
 import { analyze, fromDiff, prepare } from "../src/core/review.js";
@@ -35,9 +37,20 @@ test("path policy rejects traversal, absolute paths, and secrets", () => {
   assert.equal(isSensitivePath("config/.env"), true);
   const budget = createToolBudget();
   for (let i = 0; i < MAX_TOOL_CALLS; i++) {
+    assert.equal(reserveToolCall(budget), true);
     assert.equal(chargeToolBudget(budget, "ok").ok, true);
   }
-  assert.equal(chargeToolBudget(budget, "nope").ok, false); // pragma: allowlist secret
+  assert.equal(reserveToolCall(budget), false); // pragma: allowlist secret
+  const capped = createToolBudget();
+  const clipped = chargeToolBudget(
+    capped,
+    "a".repeat(MAX_TOOL_OUTPUT_BYTES + 50),
+  );
+  assert.equal(clipped.ok, true);
+  if (clipped.ok) {
+    assert.ok(Buffer.byteLength(clipped.text) <= MAX_TOOL_OUTPUT_BYTES);
+    assert.match(clipped.text, /\[truncated: tool output budget\]$/);
+  }
 });
 
 test("prompt enables read-only tools only when asked", () => {
@@ -67,7 +80,7 @@ async function withFakeGitHub(
   t: { after: (fn: () => void) => void },
   files: Record<string, Record<string, string>>,
   links: Record<string, Record<string, string>> = {},
-  options: { truncated?: boolean } = {},
+  options: { truncated?: boolean; delayMs?: number } = {},
 ) {
   const blobs = new Map<string, string>();
   const trees = new Map<string, { revision: string; dir: string }>();
@@ -138,6 +151,8 @@ async function withFakeGitHub(
     return [...entries.values()];
   };
   const server = createServer(async (req, res) => {
+    if (options.delayMs)
+      await new Promise((resolve) => setTimeout(resolve, options.delayMs));
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const send = (value: unknown, status = 200) => {
       res.writeHead(status, { "Content-Type": "application/json" });
@@ -511,6 +526,50 @@ test("openai tool loop reads an unchanged caller before the finding", async (t) 
   assert.deepEqual(report.findings, [finding]);
 });
 
+test("tool quota is reserved before repository reads", async (t) => {
+  let reads = 0;
+  const client = await withFakeGitHub(t, {
+    base: {},
+    head: { "src/tax.ts": "export const rate = 0.2;\n" },
+  });
+  const original = client.readBlob.bind(client);
+  client.readBlob = async (sha, signal) => {
+    reads++;
+    return original(sha, signal);
+  };
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch();
+  for (let i = 0; i < MAX_TOOL_CALLS; i++) {
+    assert.match(
+      await broker.call("read_file", { path: "src/tax.ts", revision: "head" }),
+      /0\.2/,
+    );
+  }
+  const before = reads;
+  assert.equal(
+    await broker.call("read_file", { path: "src/tax.ts", revision: "head" }),
+    "Tool call limit reached for this review batch.",
+  );
+  assert.equal(reads, before);
+});
+
+test("file tools stop when the batch deadline expires", async (t) => {
+  const client = await withFakeGitHub(
+    t,
+    { base: {}, head: { "src/tax.ts": "export const rate = 0.2;\n" } },
+    {},
+    { delayMs: 400 },
+  );
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch(Date.now() + 50);
+  const started = Date.now();
+  assert.equal(
+    await broker.call("read_file", { path: "src/tax.ts", revision: "head" }),
+    "File tool timed out.",
+  );
+  assert.ok(Date.now() - started < 350);
+});
+
 test("MCP file tools answer overlapping calls with intact frames", async (t) => {
   const session = await startBrokerServer({
     beginBatch() {},
@@ -533,47 +592,33 @@ test("MCP file tools answer overlapping calls with intact frames", async (t) => 
   t.after(() => {
     child.kill("SIGKILL");
   });
-  const frame = (message: unknown) => {
-    const payload = Buffer.from(JSON.stringify(message));
-    return Buffer.concat([
-      Buffer.from(`Content-Length: ${payload.length}\r\n\r\n`),
-      payload,
-    ]);
-  };
+  const frame = (message: unknown) => `${JSON.stringify(message)}\n`;
   child.stdin!.write(
-    Buffer.concat([
-      frame({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "read_file", arguments: {} },
-      }),
+    frame({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "read_file", arguments: {} },
+    }) +
       frame({
         jsonrpc: "2.0",
         id: 2,
         method: "tools/call",
         params: { name: "list_dir", arguments: {} },
       }),
-    ]),
   );
-  let stdout = Buffer.alloc(0);
+  let stdout = "";
   const replies: { id?: number; result?: { content?: { text?: string }[] } }[] =
     [];
-  child.stdout!.on("data", (chunk: Buffer) => {
-    stdout = Buffer.concat([stdout, chunk]);
+  child.stdout!.setEncoding("utf8");
+  child.stdout!.on("data", (chunk: string) => {
+    stdout += chunk;
     while (true) {
-      const headerEnd = stdout.indexOf("\r\n\r\n");
-      if (headerEnd < 0) return;
-      const header = stdout.subarray(0, headerEnd).toString("utf8");
-      const match = header.match(/Content-Length:\s*(\d+)/i);
-      assert.ok(match);
-      const length = Number(match[1]);
-      const start = headerEnd + 4;
-      if (stdout.length < start + length) return;
-      replies.push(
-        JSON.parse(stdout.subarray(start, start + length).toString("utf8")),
-      );
-      stdout = stdout.subarray(start + length);
+      const newline = stdout.indexOf("\n");
+      if (newline < 0) return;
+      const line = stdout.slice(0, newline);
+      stdout = stdout.slice(newline + 1);
+      if (line.trim()) replies.push(JSON.parse(line));
     }
   });
   const deadline = Date.now() + 2000;

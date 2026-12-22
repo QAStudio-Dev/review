@@ -270,19 +270,14 @@ test("Claude file-tool CLI allows only the review MCP tools", () => {
 });
 
 test("Claude analyze child gets the broker secret and not the GitHub token", async (t) => {
-  const binDir = join("runtimes/claude-code/node_modules/.bin");
-  const bin = join(binDir, "claude");
-  mkdirSync(binDir, { recursive: true });
-  const previous = (() => {
-    try {
-      return readFileSync(bin);
-    } catch {
-      return null;
-    }
-  })();
+  const dir = mkdtempSync(join(tmpdir(), "qa-claude-tools-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "claude");
+  const previousBin = process.env.QA_REVIEW_CLAUDE_BIN;
+  process.env.QA_REVIEW_CLAUDE_BIN = bin;
   t.after(() => {
-    if (previous) writeFileSync(bin, previous, { mode: 0o755 });
-    else rmSync(bin, { force: true });
+    if (previousBin === undefined) delete process.env.QA_REVIEW_CLAUDE_BIN;
+    else process.env.QA_REVIEW_CLAUDE_BIN = previousBin;
   });
   writeFileSync(
     bin,

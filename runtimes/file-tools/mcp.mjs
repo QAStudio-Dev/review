@@ -49,38 +49,28 @@ const tools = [
 ];
 
 function send(message) {
-  const payload = Buffer.from(JSON.stringify(message), "utf8");
-  process.stdout.write(
-    Buffer.concat([
-      Buffer.from(`Content-Length: ${payload.length}\r\n\r\n`),
-      payload,
-    ]),
-  );
+  process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-let buffer = Buffer.alloc(0);
+let buffer = "";
 let queue = Promise.resolve();
+process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
-  buffer = Buffer.concat([buffer, chunk]);
+  buffer += chunk;
   while (true) {
-    const headerEnd = buffer.indexOf("\r\n\r\n");
-    if (headerEnd < 0) return;
-    const header = buffer.subarray(0, headerEnd).toString("utf8");
-    const match = header.match(/Content-Length:\s*(\d+)/i);
-    if (!match) {
-      buffer = buffer.subarray(headerEnd + 4);
-      continue;
-    }
-    const length = Number(match[1]);
-    const start = headerEnd + 4;
-    if (buffer.length < start + length) return;
-    const raw = buffer.subarray(start, start + length).toString("utf8");
-    buffer = buffer.subarray(start + length);
+    const newline = buffer.indexOf("\n");
+    if (newline < 0) return;
+    const raw = buffer.slice(0, newline).replace(/\r$/, "");
+    buffer = buffer.slice(newline + 1);
+    if (!raw.trim()) continue;
     try {
       const message = JSON.parse(raw);
-      queue = queue.then(() => handle(message), () => handle(message));
+      queue = queue.then(
+        () => handle(message),
+        () => handle(message),
+      );
     } catch {
-      // Drop malformed frames; the parent still owns the review timeout.
+      // Drop malformed lines; the parent still owns the review timeout.
     }
   }
 });

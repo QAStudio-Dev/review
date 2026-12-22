@@ -197,26 +197,33 @@ export function createToolBudget(): ToolBudget {
   return { calls: 0, bytes: 0 };
 }
 
-/** Charge one tool result against the per-batch caps. */
+const TOOL_OUTPUT_TRUNCATED = "\n[truncated: tool output budget]";
+
+/** Reserve one tool call before any repository read. */
+export function reserveToolCall(budget: ToolBudget) {
+  if (budget.calls >= MAX_TOOL_CALLS) return false; // pragma: allowlist secret
+  budget.calls++;
+  return true;
+}
+
+/** Charge one tool result against the per-batch output cap. */
 export function chargeToolBudget(
   budget: ToolBudget,
   output: string,
 ): { ok: true; text: string } | { ok: false; error: string } { // pragma: allowlist secret
-  if (budget.calls >= MAX_TOOL_CALLS)
-    return { ok: false, error: "Tool call limit reached for this review batch." }; // pragma: allowlist secret
-  budget.calls++;
   const size = Buffer.byteLength(output);
   if (budget.bytes + size > MAX_TOOL_OUTPUT_BYTES) {
     const remain = Math.max(0, MAX_TOOL_OUTPUT_BYTES - budget.bytes);
     budget.bytes = MAX_TOOL_OUTPUT_BYTES;
-    if (!remain)
+    const markerBytes = Buffer.byteLength(TOOL_OUTPUT_TRUNCATED);
+    if (remain <= markerBytes)
       return {
         ok: false, // pragma: allowlist secret
         error: "Tool output limit reached for this review batch.",
       };
     return {
       ok: true,
-      text: clipUtf8(output, remain).text + "\n[truncated: tool output budget]",
+      text: clipUtf8(output, remain - markerBytes).text + TOOL_OUTPUT_TRUNCATED,
     };
   }
   budget.bytes += size;
