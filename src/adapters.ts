@@ -244,17 +244,19 @@ async function runChild(
     }, options.timeout);
     let stdoutBytes = 0;
     let stderrBytes = 0;
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdoutBytes += chunk.length;
-      stdout += chunk.toString("utf8");
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdoutBytes += Buffer.byteLength(chunk);
+      stdout += chunk;
       if (stdoutBytes > maxBuffer) {
         overflow = true;
         child.kill("SIGKILL");
       }
     });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderrBytes += chunk.length;
-      stderr += chunk.toString("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderrBytes += Buffer.byteLength(chunk);
+      stderr += chunk;
       if (stderrBytes > maxBuffer) {
         overflow = true;
         child.kill("SIGKILL");

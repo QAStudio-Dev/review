@@ -80,7 +80,7 @@ async function withFakeGitHub(
   t: { after: (fn: () => void) => void },
   files: Record<string, Record<string, string>>,
   links: Record<string, Record<string, string>> = {},
-  options: { truncated?: boolean; delayMs?: number } = {},
+  options: { truncated?: boolean; delayMs?: number; retryAfter?: string } = {},
 ) {
   const blobs = new Map<string, string>();
   const trees = new Map<string, { revision: string; dir: string }>();
@@ -153,6 +153,11 @@ async function withFakeGitHub(
   const server = createServer(async (req, res) => {
     if (options.delayMs)
       await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+    if (options.retryAfter) {
+      res.writeHead(429, { "Retry-After": options.retryAfter });
+      res.end(JSON.stringify({ message: "rate limited" }));
+      return;
+    }
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const send = (value: unknown, status = 200) => {
       res.writeHead(status, { "Content-Type": "application/json" });
@@ -568,6 +573,23 @@ test("file tools stop when the batch deadline expires", async (t) => {
     "File tool timed out.",
   );
   assert.ok(Date.now() - started < 350);
+});
+
+test("file tools stop a rate-limit retry when the batch deadline expires", async (t) => {
+  const client = await withFakeGitHub(
+    t,
+    { base: {}, head: { "src/tax.ts": "export const rate = 0.2;\n" } },
+    {},
+    { retryAfter: "1" },
+  );
+  const broker = new GitHubFileBroker(client, { base, head });
+  broker.beginBatch(Date.now() + 50);
+  const started = Date.now();
+  assert.equal(
+    await broker.call("read_file", { path: "src/tax.ts", revision: "head" }),
+    "File tool timed out.",
+  );
+  assert.ok(Date.now() - started < 400);
 });
 
 test("MCP file tools answer overlapping calls with intact frames", async (t) => {

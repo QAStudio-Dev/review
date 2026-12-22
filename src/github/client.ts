@@ -204,8 +204,22 @@ function statusRetryDelayMs(res: Response, attempt: number) {
   return retryDelayMs(attempt);
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? Error("The operation was aborted."));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal?.reason ?? Error("The operation was aborted."));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function shouldRetryTransport(method: string, error: unknown) {
@@ -273,7 +287,7 @@ export class GitHub {
         lastError = error;
         if (options.signal?.aborted) throw error;
         if (attempt < maxAttempts && shouldRetryTransport(method, error)) {
-          await sleep(retryDelayMs(attempt));
+          await sleep(retryDelayMs(attempt), options.signal);
           continue;
         }
         throw Error(
@@ -293,7 +307,7 @@ export class GitHub {
           (isIdempotentGitHubMethod(method) &&
             isTransientGitHubStatus(res.status)))
       ) {
-        await sleep(statusRetryDelayMs(res, attempt));
+        await sleep(statusRetryDelayMs(res, attempt), options.signal);
         continue;
       }
       if (!res.ok)

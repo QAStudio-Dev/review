@@ -337,6 +337,46 @@ test("Claude analyze child gets the broker secret and not the GitHub token", asy
   });
 });
 
+test("Claude child output keeps a UTF-8 character split across chunks", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-claude-utf8-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "claude");
+  const previousBin = process.env.QA_REVIEW_CLAUDE_BIN;
+  process.env.QA_REVIEW_CLAUDE_BIN = bin;
+  t.after(() => {
+    if (previousBin === undefined) delete process.env.QA_REVIEW_CLAUDE_BIN;
+    else process.env.QA_REVIEW_CLAUDE_BIN = previousBin;
+  });
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+    const payload = Buffer.from(JSON.stringify({ structured_output: { summary: { changes: [{ category: "other", text: "Tax café dropped" }], tests: "n", residualRisk: "n" }, findings: [], resolved: [] } }));
+    const split = payload.indexOf(Buffer.from("é")) + 1;
+    if (split < 1) process.exit(2);
+    process.stdout.write(payload.subarray(0, split));
+    setTimeout(() => process.stdout.end(payload.subarray(split)), 30);
+  `,
+    { mode: 0o755 },
+  );
+  const reply = await createAdapter(
+    "claude-code",
+    "sonnet",
+    "",
+    "claude-key",
+    undefined,
+    30000,
+  )(request);
+  assert.deepEqual(reply, {
+    summary: {
+      changes: [{ category: "other", text: "Tax café dropped" }],
+      tests: "n",
+      residualRisk: "n",
+    },
+    findings: [],
+    resolved: [],
+  });
+});
+
 test("Grok file tools stay limited to the parent broker", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qa-grok-tools-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
