@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.1.15 - 2026-12-22
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@ea3dae61d146ddf90cfde0096aa0a60333c7aeea
+```
+
+Action steps inside the reusable workflow are pinned to `939fa74ba38dc6a40b0e2f498f9ef41bed3d1038`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- fix(review): keep split UTF-8 output and abort retry sleeps at the deadline
+- fix(review): bound file-tool quotas, deadlines, and MCP framing
+- fix(review): follow directory symlinks and truncated trees in file tools
+- fix(review): keep file-tool search and MCP replies bounded and ordered
+- fix(review): read git blobs so file tools cannot follow secret symlinks
+- feat(review): add read-only file tools for cross-file review
+
 ## v0.1.14 - 2026-12-21
 
 ## Upgrade
