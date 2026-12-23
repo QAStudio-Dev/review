@@ -54,18 +54,21 @@ Do not pin @main. Only use a full 40-character commit SHA if the user explicitly
    - If the repo uses Prettier (or another Markdown formatter), add `.qastudio/` to `.prettierignore` (or the equivalent ignore list). Do not reformat learnings to match local Prettier options.
    - Add `.qastudio/learnings/**` to this reviewer’s `ignore` list in `.qastudio/review.yml`, and add `.qastudio/` to other review bots’ path filters (for example CodeRabbit `path_filters`). Leave `.qastudio/review.yml` itself reviewable if the team wants policy edits reviewed.
    - Add `.qastudio/` to deploy and preview ignore rules, and to CI `paths-ignore` where a learnings-only change should not start a build.
-6. Do not check out untrusted PR code in the caller. Do not enable sending secrets to fork PRs. Do not add a GitHub App, PAT for routine review, or third-party hosted reviewer.
-7. The shared Action may read unchanged repository files at the pinned base and head SHAs through parent-mediated read-only tools and send those contents to the chosen provider. Do not add a consumer flag or extra permissions for that; `contents: read` is already required.
+   - Ignoring the files does not mean agents should skip reading them. With `enable_learnings: true`, the Action injects active base-branch notes whose `paths` match the diff.
+6. If this repo has an agent guidance file (`AGENTS.md`, `CLAUDE.md`, or similar), add a short instruction: before editing or reviewing code, read `.qastudio/learnings/`; use `status: active` notes whose `paths` match the files in play; treat them as guidance from issues caught in earlier PR reviews; skip `retired` notes; prefer the default-branch copy when the checkout may contain an unmerged learnings edit. Do not tell agents to reformat or re-review those files as product code.
+7. Do not check out untrusted PR code in the caller. Do not enable sending secrets to fork PRs. Do not add a GitHub App, PAT for routine review, or third-party hosted reviewer.
+8. The shared Action may read unchanged repository files at the pinned base and head SHAs through parent-mediated read-only tools and send those contents to the chosen provider. Do not add a consumer flag or extra permissions for that; `contents: read` is already required.
 
 ## After writing files
-- Open a PR (or commit on a branch) that adds the workflow, the ignore-file updates, and optional `.qastudio/review.yml`.
+- Open a PR (or commit on a branch) that adds the workflow, the ignore-file updates, the agent guidance note, and optional `.qastudio/review.yml`.
 - In the PR body, tell the human the exact checklist:
   1. Add the repository Actions secret named above (never commit the key).
   2. Merge the workflow to the default branch (workflow_call callers must exist on the default branch).
   3. If enable_learnings_pr is true: Settings → Actions → General → Workflow permissions → allow GitHub Actions to create and approve pull requests.
   4. If learnings_merge_token is wired: store that PAT as an Actions secret (never commit it); classic `repo` or fine-grained Contents + Pull requests write; different identity from github-actions[bot].
   5. Ensure `.qastudio/` is ignored by Prettier (or similar), by review bots, and by deploy/preview builds so learnings PRs do not fail format checks, spend review tokens, or start deployments.
-  6. Open a non-draft same-repo PR and confirm Actions → "PR review" runs; fork PRs need manual workflow_dispatch with PR number + full head SHA.
+  6. If the repo has agent guidance, confirm it tells coding agents to read active `.qastudio/learnings/` notes that match the files they are changing.
+  7. Open a non-draft same-repo PR and confirm Actions → "PR review" runs; fork PRs need manual workflow_dispatch with PR number + full head SHA.
 - Summarize which adapter/model/secret you chose and any `.qastudio/review.yml` guidance you added.
 ```
 

@@ -38,7 +38,9 @@ jobs:
       model: grok-4.7
       # Per-request budget (ms). Default is 30 minutes; raise for large multi-batch PRs.
       timeout_ms: "1800000"
-      # Inject .qastudio/learnings from the PR base into analyze prompts.
+      # Inject active .qastudio/learnings from the PR base into analyze prompts.
+      # Those notes are guidance from earlier reviews. Ignoring the files in
+      # format, review, and deploy lists does not turn that injection off.
       # Add `.qastudio/` to .prettierignore, review ignore lists, and deploy
       # ignore rules so learnings PRs do not fail format checks, spend review
       # tokens, or start deployments.
