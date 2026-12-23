@@ -50,19 +50,22 @@ Do not pin @main. Only use a full 40-character commit SHA if the user explicitly
    - Only create/update it when useful (repo-specific guidance, ignore globs, severity).
    - Keep guidance short (under ~2000 characters), correctness-focused, not style nits.
    - For Svelte/SvelteKit repos, start from examples/svelte-guidance.yml and tailor to this codebase.
-5. If the repo uses Prettier (or another Markdown formatter) that would rewrite `.qastudio/learnings/*.md`, add `.qastudio/` to `.prettierignore` (or the equivalent ignore list). Learnings are machine-generated; do not try to reformat them to match local Prettier options.
+5. Add `.qastudio/` to ignore files so machine-written learnings do not waste format checks, review tokens, or deployments:
+   - If the repo uses Prettier (or another Markdown formatter), add `.qastudio/` to `.prettierignore` (or the equivalent ignore list). Do not reformat learnings to match local Prettier options.
+   - Add `.qastudio/learnings/**` to this reviewer’s `ignore` list in `.qastudio/review.yml`, and add `.qastudio/` to other review bots’ path filters (for example CodeRabbit `path_filters`). Leave `.qastudio/review.yml` itself reviewable if the team wants policy edits reviewed.
+   - Add `.qastudio/` to deploy and preview ignore rules, and to CI `paths-ignore` where a learnings-only change should not start a build.
 6. Do not check out untrusted PR code in the caller. Do not enable sending secrets to fork PRs. Do not add a GitHub App, PAT for routine review, or third-party hosted reviewer.
 7. The shared Action may read unchanged repository files at the pinned base and head SHAs through parent-mediated read-only tools and send those contents to the chosen provider. Do not add a consumer flag or extra permissions for that; `contents: read` is already required.
 
 ## After writing files
-- Open a PR (or commit on a branch) that only adds the workflow and optional `.qastudio/review.yml`.
+- Open a PR (or commit on a branch) that adds the workflow, the ignore-file updates, and optional `.qastudio/review.yml`.
 - In the PR body, tell the human the exact checklist:
   1. Add the repository Actions secret named above (never commit the key).
   2. Merge the workflow to the default branch (workflow_call callers must exist on the default branch).
   3. If enable_learnings_pr is true: Settings → Actions → General → Workflow permissions → allow GitHub Actions to create and approve pull requests.
   4. If learnings_merge_token is wired: store that PAT as an Actions secret (never commit it); classic `repo` or fine-grained Contents + Pull requests write; different identity from github-actions[bot].
-  6. If Prettier (or similar) formats Markdown: ensure `.qastudio/` is in `.prettierignore` so auto-merged learnings PRs do not fail format checks.
-  5. Open a non-draft same-repo PR and confirm Actions → "PR review" runs; fork PRs need manual workflow_dispatch with PR number + full head SHA.
+  5. Ensure `.qastudio/` is ignored by Prettier (or similar), by review bots, and by deploy/preview builds so learnings PRs do not fail format checks, spend review tokens, or start deployments.
+  6. Open a non-draft same-repo PR and confirm Actions → "PR review" runs; fork PRs need manual workflow_dispatch with PR number + full head SHA.
 - Summarize which adapter/model/secret you chose and any `.qastudio/review.yml` guidance you added.
 ```
 
