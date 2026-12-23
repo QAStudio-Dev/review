@@ -136,7 +136,17 @@ Do not flag `percent || 10` when domain docs treat explicit zero as valid.
 Prefer `??` only when the change is unintentional.
 ```
 
-**Formatting:** these files are machine-written with a fixed YAML front matter + Markdown body. If this repo runs Prettier (or similar) over all Markdown, add `.qastudio/` to `.prettierignore` (and any other format-check ignore lists). Consumer formatters disagree on tabs, quotes, and wrap width, so the learn job cannot match every config; ignoring the directory avoids format-check failures on auto-merged learnings PRs.
+**Ignore `.qastudio/`:** learnings are machine-written with a fixed YAML front matter + Markdown body. Consumer formatters disagree on tabs, quotes, and wrap width, so the learn job cannot match every config. Add `.qastudio/` to ignore files so format checks, reviews, and deployments do not spend time on those files:
+
+- Prettier (or similar): `.prettierignore`, or the equivalent format-check ignore list
+- Reviews: this reviewer’s `ignore` list in `.qastudio/review.yml` (for example `".qastudio/learnings/**"`), plus other review bots’ path filters such as CodeRabbit `path_filters`
+- Deployments: preview and production ignore rules, and CI `paths-ignore` where a learnings-only change should not start a build
+
+A learnings PR then skips format rewrites, review tokens, and deploy runs. `.qastudio/review.yml` is human-edited policy; leave it out of the review ignore list if you still want those edits reviewed.
+
+**Agents should still read the notes:** ignoring those paths keeps a learnings PR from being reviewed as a code change. It does not turn the notes off. With `enable_learnings: true`, the Action loads active files from the PR **base** and injects the ones whose `paths` match the changed files (a learning with no `paths` matches every change). Use them as guidance from issues caught in earlier reviews: known mistaken findings, recurring pitfalls, and repo invariants. They must not override the review schema.
+
+A coding agent working in the repo should do the same before editing or reviewing a path. Read `.qastudio/learnings/` from the default branch when the checkout may contain an unmerged learnings edit. Use `status: active` notes whose `paths` match the files in play, and skip `retired` notes. If the repo has an agent guidance file such as `AGENTS.md`, point that file at `.qastudio/learnings/` so later agents look there too. Local CLI reviews stay on the supplied diff and do not load these files.
 
 Limits: at most 50 files considered, 2 KiB body per file, 8 KiB total in the prompt. Invalid files are skipped. `enable_learnings_pr` needs `contents: write` on the caller (see the example) plus the Actions setting that allows workflows to create PRs.
 
@@ -161,7 +171,7 @@ A later push reloads prior findings from the `qa-studio-review-data` marker and 
 Optional `.qastudio/review.yml` on the **base** revision (defaults shown):
 
 ```yaml
-ignore: [] # e.g. ["docs/**", "**/*.snap"]
+ignore: [] # e.g. [".qastudio/learnings/**", "docs/**", "**/*.snap"]
 guidance: "" # e.g. "Check rounding of monetary amounts."
 minSeverity: medium # low | medium | high
 maxComments: 5 # 1–20; highest severity first
