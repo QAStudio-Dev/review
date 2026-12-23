@@ -33,6 +33,8 @@ npm run eval -- --live --adapter grok --model grok-4.7
 
 Use the same adapter flags as the CLI. Compare runs using the same case set. The score matches path, side and line; a wrong diagnosis on the right line can still count as a match. Read the issues before drawing conclusions. Usage is reported only when returned by the provider; the tool reports how many batches supplied token counts. Don't post raw transcripts.
 
+Live CLI evals stay diff-only. They do not start the Action file-tool broker, so they cannot score whether a model reads an unchanged caller or the rest of a changed file. Cover that path with the Action unit tests and a GitHub Actions review of a case such as [`evals/cases/cross-file-tax-dropped.json`](evals/cases/cross-file-tax-dropped.json). Findings still have to anchor to changed lines.
+
 ## Maintainers
 
 Review generated changes and the pinned dependencies. After a merge to `main` that changes the action or reusable workflow, [Refresh pins](.github/workflows/refresh-pins.yml) retargets both pin groups automatically and publishes a GitHub Release (changelog + caller SHA) so downstream repos can update. That workflow requires the `PIN_REFRESH_TOKEN` repository secret (Contents + Workflows write; add Pull requests write if the same secret is passed as `learnings_merge_token`). For a manual catch-up, run **Actions → Refresh pins** (force only when pins lag content), or follow the [release checklist](docs/release.md).
