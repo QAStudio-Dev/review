@@ -33,7 +33,7 @@ npm run eval -- --live --adapter grok --model grok-4.7
 
 Use the same adapter flags as the CLI. Compare runs using the same case set. The score matches path, side and line; a wrong diagnosis on the right line can still count as a match. Read the issues before drawing conclusions. Usage is reported only when returned by the provider; the tool reports how many batches supplied token counts. Don't post raw transcripts.
 
-Live CLI evals stay diff-only. They do not start the Action file-tool broker, so they cannot score whether a model reads an unchanged caller or the rest of a changed file. Cover that path with the Action unit tests and a GitHub Actions review of a case such as [`evals/cases/cross-file-tax-dropped.json`](evals/cases/cross-file-tax-dropped.json). Findings still have to anchor to changed lines.
+Live CLI evals stay diff-only. They do not start the Action file-tool broker, so they cannot score whether a model reads an unchanged caller or the rest of a changed file. Cover broker behavior with the Action unit tests. A GitHub Actions review of [`evals/cases/cross-file-tax-dropped.json`](evals/cases/cross-file-tax-dropped.json) can check that a finding still anchors to the changed checkout line and that the job does not check out or execute PR code. That fixture is only the checkout diff; the unchanged helper belongs on the base as `src/tax.ts`. A correct finding alone does not prove the model read the helper, because the diff already shows the dropped `tax` call.
 
 ## Maintainers
 

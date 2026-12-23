@@ -50,7 +50,7 @@ reviews:
         - Synthetic minimal unified diffs only; no secrets, private code, or real customer data
         - One expected comment per changed line; severity medium or high
         - Expected path/side/line must match prepare() anchors after numbering
-        - Cross-file cases still supply one numbered diff; live CLI evals stay diff-only
+        - Cross-file cases still supply one raw, unnumbered unified diff; prepare() adds the line numbers. Live CLI evals stay diff-only
         - Pair broken vs safe cases when demonstrating false positives (`expected: []`)
 
     - path: 'src/adapters.ts'
