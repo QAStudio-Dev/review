@@ -22,7 +22,7 @@ const env = process.env;
 const input = (name: string) => env[`INPUT_${name.toUpperCase()}`] ?? "";
 const flag = (name: string) => /^(1|true|yes)$/i.test(input(name).trim());
 function output(key: string, value: string) {
-  if (/[\r\n]/.test(value) || value.length > 125000)
+  if (/[\r\n]/.test(value) || value.length > 400000)
     throw Error("Invalid or oversized job output. Reduce maxComments.");
   appendFileSync(env.GITHUB_OUTPUT!, `${key}=${value}\n`);
 }

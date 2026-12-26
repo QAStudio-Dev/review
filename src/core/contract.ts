@@ -134,9 +134,11 @@ const config = z.strictObject({
   ignore: z.array(z.string().min(1).max(256)).max(100).default([]),
   guidance: z.string().max(2000).default(""),
   minSeverity: severity.default("medium"),
-  maxComments: z.int().min(1).max(20).default(5),
-  maxInputBytes: z.int().min(1024).max(500000).default(96000),
-  maxRequests: z.int().min(1).max(10).default(4),
+  maxComments: z.int().min(1).max(50).default(5),
+  // 0 disables the total diff budget; oversized hunks are split instead of skipped.
+  maxInputBytes: z.int().min(0).max(10_000_000).default(96000),
+  // 0 disables the agent-request cap.
+  maxRequests: z.int().min(0).max(500).default(4),
 });
 export type Config = z.infer<typeof config>;
 export function readConfig(text = ""): Config {

@@ -73,7 +73,7 @@ secrets:
 
 `base_url` defaults to the URL above. For another provider, use its API root including the version — not `/chat/completions`. Another CLI: [adding an agent](docs/adding-an-agent.md).
 
-`timeout_ms` caps each agent batch, not the whole job. Large PRs may run several batches; keep the reusable workflow’s analyze `timeout-minutes` above `timeout_ms × maxRequests`.
+With `maxRequests: 0` (unlimited), batches scale with diff size — roughly one per 48 KiB — so size `timeout-minutes` from the diff instead. `timeout_ms` caps each agent batch, not the whole job. Large PRs may run several batches; keep the reusable workflow’s analyze `timeout-minutes` above `timeout_ms × maxRequests`.
 
 Grok runs via the [Grok Build TypeScript SDK](https://docs.grok.com/build/agents-window/sdk/typescript) on the runner. Built-in shell, edit, and subagent tools stay off. The Action may offer three parent-mediated read-only tools (`read_file`, `list_dir`, `search`) so the model can inspect unchanged callers and full files at the pinned base and head SHAs. The model process never receives the GitHub token. The npm package is still `@cursor/sdk`. Model usage and runner time can incur charges. Only enable automatic reviews where branch writers are trusted.
 
@@ -174,16 +174,16 @@ Optional `.qastudio/review.yml` on the **base** revision (defaults shown):
 ignore: [] # e.g. [".qastudio/learnings/**", "docs/**", "**/*.snap"]
 guidance: "" # e.g. "Check rounding of monetary amounts."
 minSeverity: medium # low | medium | high
-maxComments: 5 # 1–20; highest severity first
-maxInputBytes: 96000 # 1024–500000; numbered diff, excluding instructions
-maxRequests: 4 # 1–10 agent invocations, not a provider billing cap
+maxComments: 5 # 1–50; highest severity first
+maxInputBytes: 96000 # 1024–10000000, or 0 for unlimited; numbered diff, excluding instructions
+maxRequests: 4 # 0–500 agent invocations (0 = unlimited), not a provider billing cap
 ```
 
 Matching paths get built-in **Framework notes** (do not count against `guidance`): Svelte / SvelteKit, Prisma / migrations, and auth / sessions / API keys. App-specific extras: [`examples/svelte-guidance.yml`](examples/svelte-guidance.yml).
 
-Analyze also injects **PR title, description, and linked same-repo issue text** (capped, labeled untrusted). Large PRs prioritize high-risk paths (auth, schema, public API, reporters) when `maxRequests` / `maxInputBytes` force partial coverage.
+Analyze also injects **PR title, description, and linked same-repo issue text** (capped, labeled untrusted). Large PRs prioritize high-risk paths (auth, schema, public API, reporters) when `maxRequests` / `maxInputBytes` force partial coverage. Set `maxInputBytes: 0` and `maxRequests: 0` to review a whole PR regardless of size: the total budget and request cap are dropped, and hunks larger than the per-request guard are split into whole-line pieces instead of skipped.
 
-The reviewer uses GitHub’s `base...head` compare (up to 300 files) for the patch, then may read other repository files at the pinned base or head SHA through the read-only tools above. It does not check out a working tree. Binaries, incomplete patches, common generated paths, lockfiles, and a few sensitive filenames are skipped in the diff. File tools separately deny traversal, secret filenames, binaries, and oversized files; they can still read ordinary text lockfiles or generated files that the diff skipped. Batches hold whole hunks up to 48,000 bytes. Skipped paths show under **Coverage**. Unplaceable findings appear with unverified locations. File-tool reads are capped per batch and are sent to the chosen provider with the rest of the review input. Local CLI reviews stay diff-only.
+The reviewer uses GitHub’s `base...head` compare (up to 300 files) for the patch, then may read other repository files at the pinned base or head SHA through the read-only tools above. It does not check out a working tree. Binaries, incomplete patches, common generated paths, lockfiles, and a few sensitive filenames are skipped in the diff. File tools separately deny traversal, secret filenames, binaries, and oversized files; they can still read ordinary text lockfiles or generated files that the diff skipped. Batches hold whole hunks up to 48,000 bytes; in unlimited mode, oversized hunks are split. Skipped paths show under **Coverage**. Unplaceable findings appear with unverified locations. File-tool reads are capped per batch and are sent to the chosen provider with the rest of the review input. Local CLI reviews stay diff-only.
 
 ## Try it locally
 

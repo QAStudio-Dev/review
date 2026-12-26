@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import parseDiff from "parse-diff";
-import type { Chunk, File } from "parse-diff";
+import type { Change, Chunk, File } from "parse-diff";
 import picomatch from "picomatch";
 import { z } from "zod";
 import {
@@ -86,6 +86,77 @@ export interface SkippedFile {
 
 const MAX_SKIPPED_LIST = 12;
 
+/** Per-request diff size. Caps each agent invocation's context, not coverage. */
+const BATCH_BYTES = 48000;
+
+/**
+ * Split a hunk that exceeds the per-request diff budget into whole-line pieces,
+ * each with a reconstructed @@ header. Anchors come from each change's own line
+ * metadata (ln/ln1/ln2), so the reconstructed headers are informational only —
+ * comment placement stays exact. A single change larger than the budget remains
+ * oversized and is skipped by the caller, as before.
+ */
+export function splitChunk(chunk: Chunk, limit: number): Chunk[] {
+  // Slack for the reconstructed header, the `File "..."` line, and newlines.
+  const OVERHEAD = 512;
+  // "+123 " / "-123 " prefix plus the raw line, with a byte of headroom.
+  const sizeOf = (c: Change) => Buffer.byteLength(c.content) + 8;
+  const total = chunk.changes.reduce((sum, c) => sum + sizeOf(c), 0);
+  if (total + OVERHEAD <= limit) return [chunk];
+
+  const groups: Change[][] = [];
+  let group: Change[] = [];
+  let groupBytes = 0;
+  for (const change of chunk.changes) {
+    const size = sizeOf(change);
+    if (group.length && groupBytes + size > limit - OVERHEAD) {
+      groups.push(group);
+      group = [];
+      groupBytes = 0;
+    }
+    group.push(change);
+    groupBytes += size;
+  }
+  if (group.length) groups.push(group);
+
+  // Best-effort @@ starts: the first old/new line of the piece, or the
+  // insertion point carried over from the previous piece when one-sided.
+  let lastOld = chunk.oldStart;
+  let lastNew = chunk.newStart;
+  return groups.map((changes) => {
+    const oldLines = changes.filter((c) => c.type !== "add").length;
+    const newLines = changes.filter((c) => c.type !== "del").length;
+    const firstOld = changes.find((c) => c.type !== "add");
+    const firstNew = changes.find((c) => c.type !== "del");
+    const oldStart = firstOld
+      ? firstOld.type === "normal"
+        ? (firstOld.ln1 ?? lastOld)
+        : (firstOld.ln ?? lastOld)
+      : lastOld;
+    const newStart = firstNew
+      ? firstNew.type === "normal"
+        ? (firstNew.ln2 ?? lastNew)
+        : (firstNew.ln ?? lastNew)
+      : lastNew;
+    for (const c of changes) {
+      if (c.type === "normal") {
+        lastOld = c.ln1 ?? lastOld;
+        lastNew = c.ln2 ?? lastNew;
+      } else if (c.type === "del") lastOld = c.ln;
+      else lastNew = c.ln;
+    }
+    return {
+      ...chunk,
+      content: `@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`,
+      changes,
+      oldStart,
+      newStart,
+      oldLines,
+      newLines,
+    };
+  });
+}
+
 export function prepare(
   files: FileChange[],
   config: Config,
@@ -120,6 +191,14 @@ export function prepare(
       skipped.push({ path: path || "(empty path)", reason });
   };
   // Prefer auth / schema / public API / reporter paths when the budget truncates.
+  // 0 = unlimited: no total diff budget and no request cap. Even unlimited mode
+  // keeps BATCH_BYTES as a per-request guard; oversized hunks are split into
+  // whole-line pieces instead of skipped, so whole PRs stay reviewable.
+  const unlimitedInput = config.maxInputBytes === 0;
+  const unlimitedRequests = config.maxRequests === 0;
+  const limit = unlimitedInput
+    ? BATCH_BYTES
+    : Math.min(config.maxInputBytes, BATCH_BYTES);
   for (const { path, chunks } of orderByRisk(files)) {
     if (!path) {
       noteSkip(path, "empty");
@@ -137,7 +216,10 @@ export function prepare(
       noteSkip(path, "no_patch");
       continue;
     }
-    for (const chunk of chunks) {
+    const pieces = unlimitedInput
+      ? chunks.flatMap((chunk) => splitChunk(chunk, limit))
+      : chunks;
+    for (const chunk of pieces) {
       const hunkAnchors: string[] = [];
       const lines = chunk.changes.map((c) => {
         if (c.type === "normal" || c.content.startsWith("\\")) return c.content;
@@ -148,11 +230,10 @@ export function prepare(
       for (const anchor of hunkAnchors) anchors.add(anchor);
       const text = `File ${JSON.stringify(path)}\n${chunk.content}\n${lines.join("\n")}\n`;
       const size = Buffer.byteLength(text);
-      const limit = Math.min(config.maxInputBytes, 48000);
       if (
         !hunkAnchors.length ||
         size > limit ||
-        bytes + size > config.maxInputBytes
+        (!unlimitedInput && bytes + size > config.maxInputBytes)
       ) {
         skippedHunks++;
         if (isHighRiskPath(path)) highRiskSkippedPaths.add(path);
@@ -160,7 +241,7 @@ export function prepare(
       }
       let batch = batches.at(-1);
       if (!batch || Buffer.byteLength(batch.request.diff) + size > limit) {
-        if (batches.length >= config.maxRequests) {
+        if (!unlimitedRequests && batches.length >= config.maxRequests) {
           skippedHunks++;
           if (isHighRiskPath(path)) highRiskSkippedPaths.add(path);
           continue;
