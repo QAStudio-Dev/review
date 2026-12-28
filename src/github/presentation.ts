@@ -4,6 +4,7 @@ import {
   type Finding,
   type Summary,
 } from "../core/contract.js";
+import { REVIEW_BODY_LIMIT } from "../core/memory.js";
 import type { SkippedFile } from "../core/review.js";
 import {
   assessMergeConfidence,
@@ -268,6 +269,30 @@ export function formatReviewBody(options: {
     options.dataMarker,
   );
   return parts.filter(Boolean).join("\n\n");
+}
+
+/**
+ * GitHub review bodies are capped. Keep the structured data marker intact so
+ * the next push can reload prior findings; trim only the display prefix.
+ * If the marker itself cannot fit, omit it so the publisher can spill it.
+ */
+export function fitReviewBody(
+  body: string,
+  dataMarker: string,
+  limit = REVIEW_BODY_LIMIT,
+): { body: string; spilled: boolean } {
+  if (body.length <= limit) return { body, spilled: false }; // pragma: allowlist secret
+  const display = body.endsWith(dataMarker)
+    ? body.slice(0, body.length - dataMarker.length).trimEnd()
+    : body;
+  if (dataMarker && dataMarker.length + 2 <= limit) {
+    const room = Math.max(0, limit - dataMarker.length - 2);
+    return {
+      body: `${display.slice(0, room)}\n\n${dataMarker}`,
+      spilled: false, // pragma: allowlist secret
+    };
+  }
+  return { body: display.slice(0, limit), spilled: true };
 }
 
 /**

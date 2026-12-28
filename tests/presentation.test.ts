@@ -8,6 +8,7 @@ import {
   coverageLine,
   coverageSection,
   findingComment,
+  fitReviewBody,
   formatChangelog,
   formatReviewBody,
   plain,
@@ -22,7 +23,10 @@ test("brand header uses the full wordmark with GitHub color scheme", () => {
   assert.match(header, /<picture>/);
   assert.match(header, /prefers-color-scheme: dark/);
   assert.match(header, /qa-studio-wordmark/);
-  assert.match(header, new RegExp(QA_STUDIO_WORDMARK_URL.replace(/\./g, "\\.")));
+  assert.match(
+    header,
+    new RegExp(QA_STUDIO_WORDMARK_URL.replace(/\./g, "\\.")),
+  );
   assert.match(
     header,
     new RegExp(QA_STUDIO_WORDMARK_ON_DARK_URL.replace(/\./g, "\\.")),
@@ -89,7 +93,10 @@ test("formatChangelog renders categorized bullets without escaping markers", () 
     }),
   );
   assert.match(markdown, /\*\*New features\*\*\n- Adds pricing preview/);
-  assert.match(markdown, /\*\*Bug fixes\*\*\n- Fixes @\u200badmin mention leak/);
+  assert.match(
+    markdown,
+    /\*\*Bug fixes\*\*\n- Fixes @\u200badmin mention leak/,
+  );
   assert.match(markdown, /\*\*Performance\*\*\n- Caches discount lookup/);
   assert.match(
     markdown,
@@ -256,4 +263,17 @@ test("true coverage gaps still mark Partial", () => {
   assert.match(body, /\[!IMPORTANT\]/);
   assert.match(body, /coverage incomplete/);
   assert.match(body, /2.*large section/);
+});
+
+test("truncates display text without dropping the review data marker", () => {
+  const marker = `<!-- qa-studio-review-data:${"A".repeat(200)} -->`;
+  const body = `${"visible ".repeat(9000)}\n\n${marker}`;
+  const fitted = fitReviewBody(body, marker, 60000);
+  assert.equal(fitted.spilled, false); // pragma: allowlist secret
+  assert.ok(fitted.body.length <= 60000);
+  assert.ok(fitted.body.endsWith(marker));
+  const overflow = `<!-- qa-studio-review-data:${"B".repeat(60000)} -->`;
+  const spilled = fitReviewBody(`${"visible"}\n\n${overflow}`, overflow, 60000);
+  assert.equal(spilled.spilled, true);
+  assert.doesNotMatch(spilled.body, /qa-studio-review-data:/);
 });

@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { readConfig, type Finding } from "../src/core/contract.js";
 import {
   anchorsFromPlan,
+  assembleReviewDataParts,
   carryForward,
+  encodePayload,
   extractReviewData,
   formatPriorFindings,
   priorFindingsFromData,
+  reviewDataPartMarker,
 } from "../src/core/memory.js";
 import { fromDiff, prepare, type Report } from "../src/core/review.js";
 import { reviewDataMarker } from "../src/github/client.js";
@@ -48,6 +51,43 @@ test("extracts review data marker payloads", () => {
   });
   assert.deepEqual(priorFindingsFromData(data), [bug]);
   assert.equal(extractReviewData("no marker"), null);
+});
+
+test("retains prior findings above the old combined cap of 20", () => {
+  const findings = Array.from({ length: 20 }, (_, i) => ({
+    ...bug,
+    line: i + 1,
+    issue: `Placed ${i}`,
+  }));
+  const unplaced = Array.from({ length: 3 }, (_, i) => ({
+    ...bug,
+    path: "other.ts",
+    line: i + 1,
+    issue: `Unplaced ${i}`,
+  }));
+  assert.equal(
+    priorFindingsFromData({ findings, unplaced, incomplete: false }).length, // pragma: allowlist secret
+    23,
+  );
+});
+
+test("extracts gzip review data markers and spilled parts", () => {
+  const payload = encodePayload({
+    summary: summaryFixture("Gzip earlier"),
+    findings: [bug],
+    unplaced: [],
+    mergeConfidence: { incomplete: true },
+  });
+  const data = extractReviewData(`## Review\n\n${reviewDataMarker(payload)}`);
+  assert.deepEqual(data?.findings, [bug]);
+  assert.equal(data?.incomplete, true);
+  const sha = "a".repeat(40);
+  const mid = Math.ceil(payload.length / 2);
+  const assembled = assembleReviewDataParts(sha, [
+    reviewDataPartMarker(sha, 1, 2, payload.slice(0, mid)),
+    reviewDataPartMarker(sha, 2, 2, payload.slice(mid)),
+  ]);
+  assert.equal(assembled, payload);
 });
 
 test("extracts structured summary payloads", () => {

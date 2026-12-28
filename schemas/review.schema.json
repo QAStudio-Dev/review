@@ -55,7 +55,7 @@
       "additionalProperties": {}
     },
     "findings": {
-      "maxItems": 20,
+      "maxItems": 50,
       "type": "array",
       "items": {
         "type": "object",
@@ -115,12 +115,12 @@
     },
     "resolved": {
       "default": [],
-      "maxItems": 20,
+      "maxItems": 50,
       "type": "array",
       "items": {
         "type": "integer",
         "exclusiveMinimum": 0,
-        "maximum": 20
+        "maximum": 50
       }
     }
   },

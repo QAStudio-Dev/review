@@ -10,7 +10,15 @@ import {
   parseLearningFiles,
   type Learning,
 } from "../core/learnings.js";
-import { extractReviewData, priorFindingsFromData } from "../core/memory.js";
+import {
+  assembleReviewDataParts,
+  extractReviewData,
+  parseReviewDataPayload,
+  priorFindingsFromData,
+  reviewDataPartMarker,
+  REVIEW_BODY_LIMIT,
+  type ReviewData,
+} from "../core/memory.js";
 import { fromDiff, prepare, type Plan } from "../core/review.js";
 import { describeNetworkFailure } from "../adapters.js";
 import {
@@ -395,6 +403,7 @@ export class GitHub {
     sha: string;
     findings: Finding[];
     summary?: Summary;
+    incomplete: boolean;
   } | null> {
     let latest: Previous | null = null;
     for (let page = 1; ; page++) {
@@ -414,12 +423,58 @@ export class GitHub {
       if (reviews.length < 100) break;
     }
     if (!latest) return null;
-    const data = extractReviewData(latest.body);
+    const data = await this.loadReviewData(latest.body, latest.commit_id);
     return {
       sha: latest.commit_id,
       findings: priorFindingsFromData(data),
       summary: data?.summary,
+      incomplete: data?.incomplete === true,
     };
+  }
+
+  async listIssueCommentBodies() {
+    const bodies: string[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const comments = await this.request<IssueComment[]>(
+        `/issues/${this.target.number}/comments?per_page=100&page=${page}`,
+      );
+      for (const comment of comments) {
+        if (comment.user?.login === "github-actions[bot]" && comment.body)
+          bodies.push(comment.body);
+      }
+      if (comments.length < 100) break;
+    }
+    return bodies;
+  }
+
+  async loadReviewData(
+    body: string | null,
+    sha: string,
+  ): Promise<ReviewData | null> {
+    const fromBody = extractReviewData(body);
+    if (fromBody) return fromBody;
+    const payload = assembleReviewDataParts(
+      sha,
+      await this.listIssueCommentBodies(),
+    );
+    return payload ? parseReviewDataPayload(payload) : null;
+  }
+
+  async postReviewData(sha: string, payload: string) {
+    const chunkSize = REVIEW_BODY_LIMIT;
+    const total = Math.max(1, Math.ceil(payload.length / chunkSize));
+    for (let i = 0; i < total; i++) {
+      const chunk = payload.slice(i * chunkSize, (i + 1) * chunkSize);
+      await this.request(`/issues/${this.target.number}/comments`, {
+        data: {
+          body: [
+            "QA Studio review data for the next incremental review. Do not edit.",
+            "",
+            reviewDataPartMarker(sha, i + 1, total, chunk),
+          ].join("\n"),
+        },
+      });
+    }
   }
 
   /** PR title/body plus linked same-repo issue text (capped; untrusted). */
@@ -531,7 +586,9 @@ export class GitHub {
 
     let incremental = false; // pragma: allowlist secret
     let analyzeFiles = full.files;
-    if (prior) {
+    // A previous incomplete review may have skipped code that the new limits
+    // can now cover. Re-read the full comparison instead of only the delta.
+    if (prior && !prior.incomplete) {
       const delta = await this.request<{ files: Change[] } | null>(
         `/compare/${prior.sha}...${this.target.head}?per_page=1`,
         { optional: true },

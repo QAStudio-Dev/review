@@ -3,7 +3,12 @@ import { analyze, validateReport, type ProgressEvent } from "../core/review.js";
 import type { GitHub } from "./client.js";
 import { reviewDataMarker } from "./client.js";
 import { assessMergeConfidence } from "./merge-confidence.js";
-import { findingComment, formatReviewBody } from "./presentation.js";
+import {
+  findingComment,
+  fitReviewBody,
+  formatReviewBody,
+} from "./presentation.js";
+import { decodePayload, encodePayload } from "../core/memory.js";
 import { ProgressHeartbeat } from "./progress.js";
 
 export type Snapshot = NonNullable<Awaited<ReturnType<GitHub["load"]>>>;
@@ -79,9 +84,7 @@ export async function review(
         publishPlan: snapshot.publishPlan,
       },
     );
-    return Buffer.from(JSON.stringify({ base, head, report })).toString(
-      "base64",
-    );
+    return encodePayload({ base, head, report });
   } catch (error) {
     heartbeat?.stop();
     await client.upsertProgress({ head, phase: "failed" });
@@ -103,7 +106,11 @@ export async function publish(
     files: publishPlan.coverage.files,
     skippedHunks: publishPlan.coverage.skippedHunks,
   });
-  const data = JSON.parse(Buffer.from(encoded, "base64").toString());
+  const data = decodePayload(encoded) as {
+    head?: string;
+    base?: string;
+    report?: unknown;
+  };
   if (data.head !== head || data.base !== base)
     throw Error("Stale review report.");
   // Validate placement against changed lines in the full PR diff, including
@@ -122,27 +129,30 @@ export async function publish(
     unplaced: report.unplaced,
     coverage,
   });
-  const payload = Buffer.from(
-    JSON.stringify({
-      summary: report.summary,
-      findings: report.findings,
-      unplaced: report.unplaced,
-      mergeConfidence,
-    }),
-  ).toString("base64");
-  const body = formatReviewBody({
+  const payload = encodePayload({
     summary: report.summary,
     findings: report.findings,
     unplaced: report.unplaced,
-    coverage,
-    dataMarker: reviewDataMarker(payload),
+    mergeConfidence,
   });
+  const dataMarker = reviewDataMarker(payload);
+  const fitted = fitReviewBody(
+    formatReviewBody({
+      summary: report.summary,
+      findings: report.findings,
+      unplaced: report.unplaced,
+      coverage,
+      dataMarker,
+    }),
+    dataMarker,
+  );
   const comments = report.findings.map((f) => ({
     path: f.path,
     line: f.line,
     side: f.side,
     body: findingComment(f),
   }));
-  await client.post(base, body.slice(0, 60000), comments);
+  await client.post(base, fitted.body, comments);
+  if (fitted.spilled) await client.postReviewData(head, payload);
   await client.clearProgress();
 }

@@ -17,6 +17,7 @@ import {
   learnTarget,
   target,
 } from "../src/github/client.js";
+import { decodePayload, encodePayload } from "../src/core/memory.js";
 import { progressMarker } from "../src/github/progress.js";
 import { serializeLearning } from "../src/core/learnings.js";
 
@@ -217,6 +218,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
+    // pragma: allowlist secret
     writeFileSync(eventFile, JSON.stringify(auto ? event : manual));
     writeFileSync(output, "");
     const { stdout } = await promisify(execFile)(
@@ -254,10 +256,12 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   pr.head.sha = "c".repeat(40);
   await assert.rejects(run("publish", report), /changed/);
   pr.head.sha = head;
-  const tampered = JSON.parse(Buffer.from(report, "base64").toString());
-  tampered.report.findings[0].line = 500;
+  const tampered = decodePayload(report) as {
+    report: { findings: { line: number }[] };
+  };
+  tampered.report.findings[0]!.line = 500;
   await assert.rejects(
-    run("publish", Buffer.from(JSON.stringify(tampered)).toString("base64")),
+    run("publish", encodePayload(tampered)),
     /no longer matches/,
   );
   assert.equal(reviews.length, 0);
@@ -430,7 +434,7 @@ test("re-review uses prior findings and incremental compare; missing prior SHA f
   assert.match(prompts[0]!, /Prior findings on this PR/);
   assert.match(prompts[0]!, /incremental since the previous review/);
   assert.match(prompts[0]!, /A discount of zero/);
-  const decoded = JSON.parse(Buffer.from(report, "base64").toString());
+  const decoded = decodePayload(report) as { report: { findings: unknown[] } };
   assert.deepEqual(decoded.report.findings, []);
   await run("publish", report);
   assert.equal(reviews.length, 2);
@@ -606,6 +610,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     }),
   );
   async function runLearn(dry = false, mergeToken = "") { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
     writeFileSync(output, "");
@@ -955,10 +960,7 @@ test("GitHub.request does not retry HTTP 403", async (t) => {
     "write",
     `http://127.0.0.1:${address.port}`,
   );
-  await assert.rejects(
-    () => client.defaultBranchSha("main"),
-    /HTTP 403/,
-  );
+  await assert.rejects(() => client.defaultBranchSha("main"), /HTTP 403/);
   assert.equal(hits, 1);
 });
 

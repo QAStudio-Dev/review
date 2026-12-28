@@ -175,7 +175,9 @@ test("unlimited mode splits oversized hunks instead of skipping them", () => {
   assert.equal(unlimited.coverage.skippedHunks, 0);
   assert.ok(unlimited.coverage.requests >= 2);
   for (let i = 1; i <= 80; i++) {
-    assert.ok(unlimited.anchors.has(JSON.stringify(["huge.ts", "RIGHT", 10 + i])));
+    assert.ok(
+      unlimited.anchors.has(JSON.stringify(["huge.ts", "RIGHT", 10 + i])),
+    );
   }
 });
 
@@ -193,7 +195,9 @@ test("unlimited mode still skips single lines over the request guard", () => {
 });
 
 test("config accepts unlimited sentinels and raised ceilings", () => {
-  const unlimited = readConfig("maxInputBytes: 0\nmaxRequests: 0\nmaxComments: 50");
+  const unlimited = readConfig(
+    "maxInputBytes: 0\nmaxRequests: 0\nmaxComments: 50",
+  );
   assert.equal(unlimited.maxInputBytes, 0);
   assert.equal(unlimited.maxRequests, 0);
   assert.equal(unlimited.maxComments, 50);
@@ -203,6 +207,80 @@ test("config accepts unlimited sentinels and raised ceilings", () => {
   assert.throws(() => readConfig("maxRequests: 501"));
   assert.throws(() => readConfig("maxComments: 51"));
   assert.throws(() => readConfig("maxInputBytes: -1"));
+  assert.throws(() => readConfig("maxInputBytes: 100"));
+  assert.throws(() => readConfig("maxInputBytes: 1023"));
+  assert.equal(readConfig("maxInputBytes: 1024").maxInputBytes, 1024);
+});
+
+test("reports with more than 20 findings validate under the raised ceiling", async () => {
+  const added = Array.from({ length: 30 }, (_, i) => `+line${i}`).join("\n");
+  const files = fromDiff(
+    `diff --git a/many.ts b/many.ts\n--- a/many.ts\n+++ b/many.ts\n@@ -1,0 +1,30 @@\n${added}\n`,
+  );
+  const cfg = { ...config, maxComments: 50 };
+  const manyPlan = prepare(files, cfg);
+  const findings: Finding[] = Array.from({ length: 30 }, (_, i) => ({
+    path: "many.ts",
+    line: i + 1,
+    side: "RIGHT",
+    severity: "medium",
+    issue: `Issue ${i}`,
+    impact: "Bad output",
+    fix: "Restore",
+  }));
+  const report = await analyze(manyPlan, cfg, async () => ({
+    summary: summaryFixture(),
+    findings,
+  }));
+  assert.equal(report.findings.length, 30);
+  assert.equal(validateReport(report, manyPlan, cfg).findings.length, 30);
+});
+
+test("unlimited mode still reviews split hunks on long paths", () => {
+  const added = Array.from(
+    { length: 80 },
+    (_, i) => `+added${i} ${"y".repeat(700)}`,
+  ).join("\n");
+  const path = `${"p".repeat(1003)}.ts`;
+  const files = fromDiff(
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -10,1 +10,81 @@\n context\n${added}\n`,
+  );
+  const unlimited = prepare(files, {
+    ...config,
+    maxInputBytes: 0,
+    maxRequests: 0,
+  });
+  assert.equal(unlimited.coverage.skippedHunks, 0);
+  assert.ok(unlimited.coverage.requests >= 2);
+  for (const batch of unlimited.batches) {
+    assert.ok(Buffer.byteLength(batch.request.diff) <= 48000);
+  }
+  for (let i = 1; i <= 80; i++) {
+    assert.ok(unlimited.anchors.has(JSON.stringify([path, "RIGHT", 10 + i])));
+  }
+});
+
+test("unlimited mode does not count context-only split pieces as skipped hunks", () => {
+  const context = Array.from(
+    { length: 400 },
+    (_, i) => ` ctx${i} ${"c".repeat(180)}`,
+  ).join("\n");
+  const added = Array.from({ length: 5 }, (_, i) => `+added${i}`).join("\n");
+  const files = fromDiff(
+    `diff --git a/ctx.ts b/ctx.ts\n--- a/ctx.ts\n+++ b/ctx.ts\n@@ -1,400 +1,405 @@\n${context}\n${added}\n`,
+  );
+  const unlimited = prepare(files, {
+    ...config,
+    maxInputBytes: 0,
+    maxRequests: 0,
+  });
+  assert.equal(unlimited.coverage.skippedHunks, 0);
+  assert.ok(unlimited.coverage.requests >= 1);
+  for (let i = 1; i <= 5; i++) {
+    assert.ok(
+      unlimited.anchors.has(JSON.stringify(["ctx.ts", "RIGHT", 400 + i])),
+    );
+  }
 });
 
 test("publish accepts findings on diff lines the model budget skipped", async () => {
