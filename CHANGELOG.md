@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.1.16 - 2026-12-28
+
+## Upgrade
+
+Prefer the floating major tag so callers stay on the latest v0.x release:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@v0
+```
+
+For a fixed pin (Dependabot/Renovate, audits), use the full commit SHA:
+
+```yaml
+uses: qastudio-dev/review/.github/workflows/review.yml@08436dd64d2ffe5fd6212e5b15168a5ec4ea492b
+```
+
+Action steps inside the reusable workflow are pinned to `2852c1b61043dfbffa328b314939dcbb3fa33d7c`.
+
+Each release force-moves `v0` to this workflow commit. Watch **Releases** if you pin SHAs instead.
+
+## Changes since previous release
+
+- fix(review): fall back to the Actions bot only when GET /user is forbidden
+- fix(review): isolate spilled uploads and keep prior coverage honest
+- fix(review): keep request slots and spilled review state recoverable
+- fix(review): close unlimited-mode report and split gaps
+- feat(review): unlimited mode for large PRs
+- docs(review): clarify file-tool eval fixtures and live checks
+- docs(review): tell agents to read learnings as prior-review guidance
+- docs(review): tell consumers to ignore .qastudio in format, review, and deploy
+- docs(review): align contributor and review guidance with file tools
+
 ## v0.1.15 - 2026-12-22
 
 ## Upgrade
