@@ -6,7 +6,7 @@ import {
   curatorSchema,
   type Learning,
 } from "../core/learnings.js";
-import { extractReviewData, type ReviewData } from "../core/memory.js";
+import { type ReviewData } from "../core/memory.js";
 import type { createJsonAdapter } from "../adapters.js";
 import { formatActionError } from "../adapters.js";
 import {
@@ -57,7 +57,7 @@ export async function learn(
     console.log("No QA Studio review found for this head; skipping learnings.");
     return { url: "", files: new Map() };
   }
-  const data = extractReviewData(review.body);
+  const data = await client.loadReviewData(review.body, client.target.head);
   const comments = await client.listReviewComments();
   const existing = await client.loadLearnings(options.defaultBranch);
   const paths = await client.comparePaths(options.baseSha, client.target.head);

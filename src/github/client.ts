@@ -10,7 +10,24 @@ import {
   parseLearningFiles,
   type Learning,
 } from "../core/learnings.js";
-import { extractReviewData, priorFindingsFromData } from "../core/memory.js";
+import {
+  assembleJobReportParts,
+  assembleReviewDataParts,
+  COMMENT_PART_CHARS,
+  extractReviewData,
+  isJobReportPart,
+  isReviewDataPart,
+  jobReportPartMarker,
+  newUploadId,
+  openJobReport,
+  parseReviewDataPayload,
+  parseReviewDataSpill,
+  priorFindingsFromData,
+  reviewDataPartMarker,
+  sealJobReport,
+  type JobReportLocator,
+  type ReviewData,
+} from "../core/memory.js";
 import { fromDiff, prepare, type Plan } from "../core/review.js";
 import { describeNetworkFailure } from "../adapters.js";
 import {
@@ -395,6 +412,7 @@ export class GitHub {
     sha: string;
     findings: Finding[];
     summary?: Summary;
+    incomplete: boolean;
   } | null> {
     let latest: Previous | null = null;
     for (let page = 1; ; page++) {
@@ -414,12 +432,152 @@ export class GitHub {
       if (reviews.length < 100) break;
     }
     if (!latest) return null;
-    const data = extractReviewData(latest.body);
+    const data = await this.loadReviewData(latest.body, latest.commit_id);
     return {
       sha: latest.commit_id,
       findings: priorFindingsFromData(data),
       summary: data?.summary,
+      // A prior review whose structured marker was truncated cannot prove it
+      // covered the whole diff. Re-read the full comparison on the next push.
+      incomplete: data ? data.incomplete : true,
     };
+  }
+
+  private actorLogin: Promise<string> | undefined;
+
+  /** Login that posted this token's comments. Installation tokens fall back to the Actions bot. */
+  private commentAuthor() {
+    this.actorLogin ??= this.resolveCommentAuthor();
+    return this.actorLogin;
+  }
+
+  private async resolveCommentAuthor() {
+    try {
+      const user = await this.request<{ login?: string }>(`${this.api}/user`);
+      if (user?.login) return user.login;
+      throw Error("GitHub user lookup returned no login.");
+    } catch (error) {
+      // Installation tokens cannot call GET /user and receive HTTP 403.
+      if (
+        error instanceof Error &&
+        error.message.startsWith("GitHub returned HTTP 403.")
+      )
+        return "github-actions[bot]";
+      throw error;
+    }
+  }
+
+  private async listIssueComments() {
+    const comments: IssueComment[] = [];
+    for (let page = 1; ; page++) {
+      const batch = await this.request<IssueComment[]>(
+        `/issues/${this.target.number}/comments?per_page=100&page=${page}`,
+      );
+      comments.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return comments;
+  }
+
+  async listIssueCommentBodies() {
+    const author = await this.commentAuthor();
+    const bodies: string[] = [];
+    for (const comment of await this.listIssueComments()) {
+      if (comment.user?.login === author && comment.body)
+        bodies.push(comment.body);
+    }
+    return bodies;
+  }
+
+  async loadReviewData(
+    body: string | null,
+    sha: string,
+  ): Promise<ReviewData | null> {
+    const fromBody = extractReviewData(body);
+    if (fromBody) return fromBody;
+    const spill = parseReviewDataSpill(body);
+    const payload = assembleReviewDataParts(
+      sha,
+      await this.listIssueCommentBodies(),
+      spill && spill.sha === sha ? spill.upload : undefined,
+    );
+    return payload ? parseReviewDataPayload(payload) : null;
+  }
+
+  private async postCommentParts(
+    payload: string,
+    markerFor: (index: number, total: number, chunk: string) => string,
+    note: string,
+  ) {
+    const total = Math.max(1, Math.ceil(payload.length / COMMENT_PART_CHARS));
+    for (let i = 0; i < total; i++) {
+      const chunk = payload.slice(
+        i * COMMENT_PART_CHARS,
+        (i + 1) * COMMENT_PART_CHARS,
+      );
+      await this.request(`/issues/${this.target.number}/comments`, {
+        data: {
+          body: [note, "", markerFor(i + 1, total, chunk)].join("\n"),
+        },
+      });
+    }
+  }
+
+  async postReviewData(sha: string, payload: string) {
+    const upload = newUploadId();
+    await this.postCommentParts(
+      payload,
+      (index, total, chunk) =>
+        reviewDataPartMarker(sha, upload, index, total, chunk),
+      "QA Studio review data for the next incremental review. Do not edit.",
+    );
+    return upload;
+  }
+
+  async postJobReport(sha: string, payload: string) {
+    const upload = newUploadId();
+    const { sealed, key } = sealJobReport(payload);
+    await this.postCommentParts(
+      sealed,
+      (index, total, chunk) =>
+        jobReportPartMarker(sha, upload, index, total, chunk),
+      "QA Studio job report for the publish step. Do not edit.",
+    );
+    return { upload, key };
+  }
+
+  async loadJobReport(locator: JobReportLocator) {
+    const stored = assembleJobReportParts(
+      locator.sha,
+      await this.listIssueCommentBodies(),
+      locator.upload ?? undefined,
+    );
+    if (!stored) return null;
+    if (!locator.key) return stored;
+    try {
+      return openJobReport(stored, locator.key);
+    } catch {
+      throw Error("Stored review report could not be read.");
+    }
+  }
+
+  async clearJobReport(locator: JobReportLocator) {
+    const author = await this.commentAuthor();
+    for (const comment of await this.listIssueComments()) {
+      if (
+        comment.user?.login !== author ||
+        !isJobReportPart(comment.body, locator.sha, locator.upload)
+      )
+        continue;
+      try {
+        await this.request(`/issues/comments/${comment.id}`, {
+          method: "DELETE",
+          raw: true,
+        });
+      } catch {
+        /* leftover parts are ignored after the head is reviewed */
+      }
+    }
   }
 
   /** PR title/body plus linked same-repo issue text (capped; untrusted). */
@@ -531,7 +689,9 @@ export class GitHub {
 
     let incremental = false; // pragma: allowlist secret
     let analyzeFiles = full.files;
-    if (prior) {
+    // A previous incomplete review may have skipped code that the new limits
+    // can now cover. Re-read the full comparison instead of only the delta.
+    if (prior && !prior.incomplete) {
       const delta = await this.request<{ files: Change[] } | null>(
         `/compare/${prior.sha}...${this.target.head}?per_page=1`,
         { optional: true },
