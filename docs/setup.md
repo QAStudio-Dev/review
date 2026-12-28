@@ -69,10 +69,10 @@ jobs:
       review_api_key: ${{ secrets.GROK_BUILD_API_KEY }}
       # Optional: squash-merge learnings PRs only. Leave unset for a human merge.
       # The PAT must be a different identity from github.token.
-      learnings_merge_token: ${{ secrets.PIN_REFRESH_TOKEN }}
+      learnings_merge_token: ${{ secrets.LEARNINGS_MERGE_TOKEN }}
 ```
 
-Leave `learnings_merge_token` unset unless you want Review to merge learnings PRs automatically. The committed example is the source of truth: [`examples/review.yml`](https://github.com/QAStudio-Dev/review/blob/main/examples/review.yml).
+Leave `learnings_merge_token` unset unless you want Review to merge learnings PRs automatically. Store that PAT as `LEARNINGS_MERGE_TOKEN`, or another secret name you choose. The committed example is the source of truth: [`examples/review.yml`](https://github.com/QAStudio-Dev/review/blob/main/examples/review.yml).
 
 ## Human checklist (both options)
 
