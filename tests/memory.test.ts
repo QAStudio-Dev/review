@@ -88,6 +88,17 @@ test("extracts gzip review data markers and spilled parts", () => {
     reviewDataPartMarker(sha, 2, 2, payload.slice(mid)),
   ]);
   assert.equal(assembled, payload);
+  const newer = encodePayload({
+    summary: summaryFixture("Newer spill"),
+    findings: [bug],
+    unplaced: [],
+  });
+  const replaced = assembleReviewDataParts(sha, [
+    reviewDataPartMarker(sha, 1, 2, "old-a"),
+    reviewDataPartMarker(sha, 2, 2, "old-b"),
+    reviewDataPartMarker(sha, 1, 1, newer),
+  ]);
+  assert.equal(replaced, newer);
 });
 
 test("extracts structured summary payloads", () => {

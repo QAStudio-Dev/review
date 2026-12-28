@@ -266,7 +266,8 @@ export function prepare(
       const overBudget =
         size > limit ||
         (!unlimitedInput && bytes + size > config.maxInputBytes);
-      // Split pieces can be context-only. They are not review gaps.
+      // Split pieces can be context-only. They are not review gaps, and they
+      // must not open a new capped request ahead of later changed hunks.
       if (!hunkAnchors.length) {
         if (!unlimitedInput || overBudget) {
           if (!unlimitedInput) {
@@ -275,6 +276,12 @@ export function prepare(
           }
           continue;
         }
+        const batch = batches.at(-1);
+        if (!batch || Buffer.byteLength(batch.request.diff) + size > limit)
+          continue;
+        bytes += size;
+        batch.request.diff += text;
+        continue;
       } else if (overBudget) {
         skippedHunks++;
         if (isHighRiskPath(path)) highRiskSkippedPaths.add(path);

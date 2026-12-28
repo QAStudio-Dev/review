@@ -260,6 +260,32 @@ test("unlimited mode still reviews split hunks on long paths", () => {
   }
 });
 
+test("unlimited input keeps a request slot for changed lines after context splits", () => {
+  const context = Array.from(
+    { length: 400 },
+    (_, i) => ` ctx${i} ${"c".repeat(180)}`,
+  ).join("\n");
+  const added = Array.from({ length: 5 }, (_, i) => `+added${i}`).join("\n");
+  const files = fromDiff(
+    `diff --git a/ctx.ts b/ctx.ts\n--- a/ctx.ts\n+++ b/ctx.ts\n@@ -1,400 +1,405 @@\n${context}\n${added}\n`,
+  );
+  const plan = prepare(files, {
+    ...config,
+    maxInputBytes: 0,
+    maxRequests: 1,
+  });
+  assert.equal(plan.coverage.skippedHunks, 0);
+  assert.equal(plan.coverage.requests, 1);
+  assert.equal(plan.batches[0]?.anchors.size, 5);
+  for (let i = 1; i <= 5; i++) {
+    assert.ok(
+      plan.batches[0]?.anchors.has(
+        JSON.stringify(["ctx.ts", "RIGHT", 400 + i]),
+      ),
+    );
+  }
+});
+
 test("unlimited mode does not count context-only split pieces as skipped hunks", () => {
   const context = Array.from(
     { length: 400 },

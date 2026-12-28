@@ -16,6 +16,13 @@ export const MAX_PRIOR_PROMPT_BYTES = 4096;
 export const REVIEW_BODY_LIMIT = 60000;
 const DATA_PART =
   /<!-- qa-studio-review-data-part:([a-f0-9]{40}):(\d+)\/(\d+):([A-Za-z0-9+/=]+) -->/;
+const JOB_REPORT_PART =
+  /<!-- qa-studio-job-report-part:([a-f0-9]{40}):(\d+)\/(\d+):([A-Za-z0-9+/=]+) -->/;
+const JOB_REPORT_LOCATOR = /^qa-studio-job-report:([a-f0-9]{40})$/;
+/** Inline job output stays under Linux's single environment-string limit. */
+export const JOB_REPORT_INLINE_LIMIT = 125000;
+/** Leave room for the part marker inside GitHub's 65,536-character comment cap. */
+export const COMMENT_PART_CHARS = 60000;
 
 // z.object strips unknown keys (e.g. mergeConfidence from publish) instead of
 // rejecting the whole marker payload the way strictObject would.
@@ -82,30 +89,78 @@ export function reviewDataPartMarker(
   return `<!-- qa-studio-review-data-part:${sha}:${index}/${total}:${chunk} -->`;
 }
 
+/** Newest complete part set wins, so a retry can replace an earlier spill. */
+function assembleParts(
+  sha: string,
+  bodies: string[],
+  pattern: RegExp,
+): string | null {
+  let total: number | null = null;
+  const parts = new Map<number, string>();
+  for (let i = bodies.length - 1; i >= 0; i--) {
+    const match = bodies[i]!.match(pattern);
+    if (!match || match[1] !== sha) continue;
+    const index = Number(match[2]);
+    const declared = Number(match[3]);
+    if (
+      !Number.isInteger(index) ||
+      !Number.isInteger(declared) ||
+      declared < 1 ||
+      index < 1 ||
+      index > declared
+    )
+      continue;
+    if (total === null) total = declared;
+    if (declared !== total || parts.has(index)) continue;
+    parts.set(index, match[4]!);
+  }
+  if (total === null || parts.size !== total) return null;
+  let payload = "";
+  for (let i = 1; i <= total; i++) {
+    const part = parts.get(i);
+    if (!part) return null;
+    payload += part;
+  }
+  return payload;
+}
+
 export function assembleReviewDataParts(
   sha: string,
   bodies: string[],
 ): string | null {
-  const parts = new Map<number, { total: number; chunk: string }>();
-  for (const body of bodies) {
-    const match = body.match(DATA_PART);
-    if (!match || match[1] !== sha) continue;
-    parts.set(Number(match[2]), {
-      total: Number(match[3]),
-      chunk: match[4]!,
-    });
-  }
-  if (!parts.size) return null;
-  const total = [...parts.values()][0]!.total;
-  if (!Number.isInteger(total) || total < 1 || parts.size !== total)
-    return null;
-  let payload = "";
-  for (let i = 1; i <= total; i++) {
-    const part = parts.get(i);
-    if (!part || part.total !== total) return null;
-    payload += part.chunk;
-  }
-  return payload;
+  return assembleParts(sha, bodies, DATA_PART);
+}
+
+export function jobReportLocator(sha: string) {
+  return `qa-studio-job-report:${sha}`;
+}
+
+export function parseJobReportLocator(value: string): string | null {
+  return value.match(JOB_REPORT_LOCATOR)?.[1] ?? null;
+}
+
+export function jobReportPartMarker(
+  sha: string,
+  index: number,
+  total: number,
+  chunk: string,
+) {
+  return `<!-- qa-studio-job-report-part:${sha}:${index}/${total}:${chunk} -->`;
+}
+
+export function assembleJobReportParts(
+  sha: string,
+  bodies: string[],
+): string | null {
+  return assembleParts(sha, bodies, JOB_REPORT_PART);
+}
+
+export function isJobReportPart(body: string, sha: string) {
+  return body.includes(`qa-studio-job-report-part:${sha}:`);
+}
+
+export function isReviewDataPart(body: string, sha: string) {
+  return body.includes(`qa-studio-review-data-part:${sha}:`);
 }
 
 export function priorFindingsFromData(data: ReviewData | null): Finding[] {

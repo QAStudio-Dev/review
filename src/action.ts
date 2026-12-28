@@ -17,12 +17,17 @@ import {
 import { learn } from "./github/learn.js";
 import { publish, review } from "./github/review.js";
 import type { Adapter } from "./core/contract.js";
+import {
+  JOB_REPORT_INLINE_LIMIT,
+  jobReportLocator,
+  parseJobReportLocator,
+} from "./core/memory.js";
 
 const env = process.env;
 const input = (name: string) => env[`INPUT_${name.toUpperCase()}`] ?? "";
 const flag = (name: string) => /^(1|true|yes)$/i.test(input(name).trim());
 function output(key: string, value: string) {
-  if (/[\r\n]/.test(value) || value.length > 125000)
+  if (/[\r\n]/.test(value) || value.length > JOB_REPORT_INLINE_LIMIT)
     throw Error("Invalid or oversized job output. Reduce maxComments.");
   appendFileSync(env.GITHUB_OUTPUT!, `${key}=${value}\n`);
 }
@@ -90,12 +95,21 @@ async function main() {
   }
   console.log("Review coverage:", snapshot.plan.coverage);
   if (mode === "publish") {
-    const report = input("report");
+    let report = input("report");
     if (!report) {
       console.log("Skipped: no report to publish.");
       return;
     }
-    return publish(client, snapshot, report);
+    const locator = parseJobReportLocator(report);
+    if (locator) {
+      if (locator !== snapshot.head) throw Error("Stale review report.");
+      const stored = await client.loadJobReport(locator);
+      if (!stored) throw Error("Missing stored review report.");
+      report = stored;
+    }
+    await publish(client, snapshot, report);
+    if (locator) await client.clearJobReport(locator);
+    return;
   }
   if (mode === "prepare") {
     await client.fresh(snapshot.base);
@@ -145,7 +159,14 @@ async function main() {
       );
     }
     if (!adapter) throw Error("Unknown review mode.");
-    output("report", await review(client, snapshot, adapter));
+    const encoded = await review(client, snapshot, adapter);
+    if (encoded.length <= JOB_REPORT_INLINE_LIMIT) output("report", encoded);
+    else {
+      // Publish receives this value as INPUT_REPORT. Linux rejects a single
+      // environment string at 128 KiB, so oversized reports travel as comments.
+      await client.postJobReport(snapshot.head, encoded);
+      output("report", jobReportLocator(snapshot.head));
+    }
   } catch (error) {
     await client.upsertProgress({ head: revision.head, phase: "failed" });
     throw error;

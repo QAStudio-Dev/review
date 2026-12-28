@@ -11,12 +11,16 @@ import {
   type Learning,
 } from "../core/learnings.js";
 import {
+  assembleJobReportParts,
   assembleReviewDataParts,
+  COMMENT_PART_CHARS,
   extractReviewData,
+  isJobReportPart,
+  isReviewDataPart,
+  jobReportPartMarker,
   parseReviewDataPayload,
   priorFindingsFromData,
   reviewDataPartMarker,
-  REVIEW_BODY_LIMIT,
   type ReviewData,
 } from "../core/memory.js";
 import { fromDiff, prepare, type Plan } from "../core/review.js";
@@ -432,17 +436,23 @@ export class GitHub {
     };
   }
 
-  async listIssueCommentBodies() {
-    const bodies: string[] = [];
-    for (let page = 1; page <= 5; page++) {
-      const comments = await this.request<IssueComment[]>(
+  private async listIssueComments() {
+    const comments: IssueComment[] = [];
+    for (let page = 1; ; page++) {
+      const batch = await this.request<IssueComment[]>(
         `/issues/${this.target.number}/comments?per_page=100&page=${page}`,
       );
-      for (const comment of comments) {
-        if (comment.user?.login === "github-actions[bot]" && comment.body)
-          bodies.push(comment.body);
-      }
-      if (comments.length < 100) break;
+      comments.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return comments;
+  }
+
+  async listIssueCommentBodies() {
+    const bodies: string[] = [];
+    for (const comment of await this.listIssueComments()) {
+      if (comment.user?.login === "github-actions[bot]" && comment.body)
+        bodies.push(comment.body);
     }
     return bodies;
   }
@@ -460,20 +470,81 @@ export class GitHub {
     return payload ? parseReviewDataPayload(payload) : null;
   }
 
-  async postReviewData(sha: string, payload: string) {
-    const chunkSize = REVIEW_BODY_LIMIT;
-    const total = Math.max(1, Math.ceil(payload.length / chunkSize));
+  private async replaceCommentParts(
+    sha: string,
+    payload: string,
+    markerFor: (index: number, total: number, chunk: string) => string,
+    owned: (body: string, sha: string) => boolean,
+    note: string,
+  ) {
+    const previous = (await this.listIssueComments()).filter(
+      (comment) =>
+        comment.user?.login === "github-actions[bot]" &&
+        owned(comment.body, sha),
+    );
+    const total = Math.max(1, Math.ceil(payload.length / COMMENT_PART_CHARS));
     for (let i = 0; i < total; i++) {
-      const chunk = payload.slice(i * chunkSize, (i + 1) * chunkSize);
+      const chunk = payload.slice(
+        i * COMMENT_PART_CHARS,
+        (i + 1) * COMMENT_PART_CHARS,
+      );
       await this.request(`/issues/${this.target.number}/comments`, {
         data: {
-          body: [
-            "QA Studio review data for the next incremental review. Do not edit.",
-            "",
-            reviewDataPartMarker(sha, i + 1, total, chunk),
-          ].join("\n"),
+          body: [note, "", markerFor(i + 1, total, chunk)].join("\n"),
         },
       });
+    }
+    for (const comment of previous) {
+      try {
+        await this.request(`/issues/comments/${comment.id}`, {
+          method: "DELETE",
+          raw: true,
+        });
+      } catch {
+        /* newest complete part set still assembles */
+      }
+    }
+  }
+
+  async postReviewData(sha: string, payload: string) {
+    await this.replaceCommentParts(
+      sha,
+      payload,
+      (index, total, chunk) => reviewDataPartMarker(sha, index, total, chunk),
+      isReviewDataPart,
+      "QA Studio review data for the next incremental review. Do not edit.",
+    );
+  }
+
+  async postJobReport(sha: string, payload: string) {
+    await this.replaceCommentParts(
+      sha,
+      payload,
+      (index, total, chunk) => jobReportPartMarker(sha, index, total, chunk),
+      isJobReportPart,
+      "QA Studio job report for the publish step. Do not edit.",
+    );
+  }
+
+  async loadJobReport(sha: string) {
+    return assembleJobReportParts(sha, await this.listIssueCommentBodies());
+  }
+
+  async clearJobReport(sha: string) {
+    for (const comment of await this.listIssueComments()) {
+      if (
+        comment.user?.login !== "github-actions[bot]" ||
+        !isJobReportPart(comment.body, sha)
+      )
+        continue;
+      try {
+        await this.request(`/issues/comments/${comment.id}`, {
+          method: "DELETE",
+          raw: true,
+        });
+      } catch {
+        /* leftover parts are ignored after the head is reviewed */
+      }
     }
   }
 

@@ -152,7 +152,9 @@ export async function publish(
     side: f.side,
     body: findingComment(f),
   }));
-  await client.post(base, fitted.body, comments);
+  // Spill before the review marker lands. A later load treats that marker as
+  // done, so a failed spill after post would strand prior findings.
   if (fitted.spilled) await client.postReviewData(head, payload);
+  await client.post(base, fitted.body, comments);
   await client.clearProgress();
 }

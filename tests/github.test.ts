@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { summaryFixture } from "./summary-fixture.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -8,6 +9,7 @@ import { promisify } from "node:util";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { readConfig } from "../src/core/contract.js";
 import {
   GitHub,
   isIdempotentGitHubMethod,
@@ -15,9 +17,17 @@ import {
   isTransientGitHubStatus,
   isTransientGitHubTransportError,
   learnTarget,
+  reviewDataMarker,
   target,
 } from "../src/github/client.js";
-import { decodePayload, encodePayload } from "../src/core/memory.js";
+import {
+  decodePayload,
+  encodePayload,
+  jobReportLocator,
+  reviewDataPartMarker,
+} from "../src/core/memory.js";
+import { fromDiff, prepare } from "../src/core/review.js";
+import { publish } from "../src/github/review.js";
 import { progressMarker } from "../src/github/progress.js";
 import { serializeLearning } from "../src/core/learnings.js";
 
@@ -213,6 +223,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   const output = join(dir, "output");
   const eventFile = join(dir, "event.json");
   async function run(mode: string, report = "", auto = false) { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
@@ -610,6 +621,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     }),
   );
   async function runLearn(dry = false, mergeToken = "") { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
@@ -1076,4 +1088,457 @@ test("GitHub.request does not retry POST after socket close", async (t) => {
     /network error/,
   );
   assert.equal(blobHits, 1);
+});
+
+function pageOf<T>(url: string, items: T[]) {
+  const page = Number(
+    new URL(url, "http://local").searchParams.get("page") ?? "1",
+  );
+  const start = (page - 1) * 100;
+  return items.slice(start, start + 100);
+}
+
+test("spilled review data loads after more than 500 older issue comments", async (t) => {
+  const sha = "c".repeat(40);
+  const payload = encodePayload({
+    summary: summaryFixture("Spilled"),
+    findings: [
+      {
+        path: "price.ts",
+        line: 3,
+        side: "RIGHT",
+        severity: "medium",
+        issue: "Kept after pagination",
+        impact: "Prior finding would be lost",
+        fix: "Read every comment page",
+      },
+    ],
+    unplaced: [],
+    mergeConfidence: { incomplete: true },
+  });
+  const comments = [
+    ...Array.from({ length: 500 }, (_, i) => ({
+      id: i + 1,
+      user: { login: "contributor" },
+      body: `older ${i}`,
+    })),
+    {
+      id: 501,
+      user: { login: "github-actions[bot]" },
+      body: reviewDataPartMarker(sha, 1, 1, payload),
+    },
+  ];
+  const server = createServer((req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    if (url.startsWith("/issues/3/comments?")) {
+      res.end(JSON.stringify(pageOf(url, comments)));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "read",
+    `http://127.0.0.1:${address.port}`,
+  );
+  const data = await client.loadReviewData("no marker", sha);
+  assert.equal(data?.findings[0]?.issue, "Kept after pagination");
+  assert.equal(data?.incomplete, true);
+});
+
+test("job reports larger than the inline output limit round-trip through comments", async (t) => {
+  const comments: { id: number; user: { login: string }; body: string }[] = [];
+  let nextId = 1;
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (url.startsWith("/issues/3/comments?")) {
+      res.end(JSON.stringify(pageOf(url, comments)));
+      return;
+    }
+    if (url === "/issues/3/comments" && req.method === "POST") {
+      const created = {
+        id: nextId++,
+        user: { login: "github-actions[bot]" },
+        body: JSON.parse(body).body as string,
+      };
+      comments.push(created);
+      res.end(JSON.stringify(created));
+      return;
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "DELETE") {
+      const id = Number(url.split("/").pop());
+      const idx = comments.findIndex((comment) => comment.id === id);
+      if (idx >= 0) comments.splice(idx, 1);
+      res.writeHead(204).end();
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "write",
+    `http://127.0.0.1:${address.port}`,
+  );
+  const payload = "A".repeat(130000);
+  await client.postJobReport(head, payload);
+  assert.equal(await client.loadJobReport(head), payload);
+  assert.equal(jobReportLocator(head), `qa-studio-job-report:${head}`);
+  assert.ok(comments.length >= 3);
+  await client.clearJobReport(head);
+  assert.equal(comments.length, 0);
+});
+
+test("publish spills review data before posting the review marker", async (t) => {
+  const order: string[] = [];
+  const reviews: { body: string }[] = [];
+  const comments: { id: number; user: { login: string }; body: string }[] = [];
+  let nextId = 1;
+  let failSpill = false; // pragma: allowlist secret
+  const pr = {
+    state: "open",
+    draft: false, // pragma: allowlist secret
+    changed_files: 1,
+    user: { login: "contributor" },
+    head: { sha: head, repo: { full_name: "org/project" } },
+    base: { sha: base, repo: repository },
+  };
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const send = (value: unknown) => res.end(JSON.stringify(value));
+    if (url === "/pulls/3") return send(pr);
+    if (url.startsWith("/pulls/3/reviews?")) return send(reviews);
+    if (url === "/pulls/3/reviews" && req.method === "POST") {
+      order.push("review");
+      reviews.push({ body: JSON.parse(body).body as string });
+      return send({ id: 1 });
+    }
+    if (url.startsWith("/issues/3/comments?"))
+      return send(pageOf(url, comments));
+    if (url === "/issues/3/comments" && req.method === "POST") {
+      const posted = JSON.parse(body).body as string;
+      if (posted.includes("qa-studio-review-data-part:")) {
+        if (failSpill) {
+          res.writeHead(500).end();
+          return;
+        }
+        order.push("spill");
+      }
+      const created = {
+        id: nextId++,
+        user: { login: "github-actions[bot]" },
+        body: posted,
+      };
+      comments.push(created);
+      return send(created);
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "PATCH") {
+      const id = Number(url.split("/").pop());
+      const hit = comments.find((comment) => comment.id === id);
+      if (hit) hit.body = JSON.parse(body).body as string;
+      return send(hit ?? {});
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "DELETE") {
+      const id = Number(url.split("/").pop());
+      const idx = comments.findIndex((comment) => comment.id === id);
+      if (idx >= 0) comments.splice(idx, 1);
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.startsWith("/issues/comments/")) {
+      const id = Number(url.split("/").pop());
+      return send(comments.find((comment) => comment.id === id) ?? {});
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "write",
+    `http://127.0.0.1:${address.port}`,
+  );
+  const pick = (n: number) => {
+    let text = "";
+    while (text.length < n) text += randomBytes(n).toString("base64url");
+    return text.slice(0, n);
+  };
+  const unplaced = Array.from({ length: 49 }, (_, i) => ({
+    path: pick(1024),
+    line: i + 1,
+    side: "RIGHT" as const,
+    severity: "medium" as const,
+    issue: pick(300),
+    impact: pick(500),
+    fix: pick(500),
+  }));
+  const files = fromDiff(
+    "diff --git a/price.ts b/price.ts\n--- a/price.ts\n+++ b/price.ts\n@@ -1,0 +1,1 @@\n+new\n",
+  );
+  const config = { ...readConfig(), maxComments: 50 };
+  const plan = prepare(files, config);
+  const snapshot = {
+    plan,
+    publishPlan: plan,
+    config,
+    head,
+    base,
+    learnings: [],
+    prior: [],
+    incremental: false, // pragma: allowlist secret
+    lastReviewedSha: null,
+  };
+  const encoded = encodePayload({
+    base,
+    head,
+    report: {
+      summary: summaryFixture("Spill order"),
+      findings: [
+        {
+          path: "price.ts",
+          line: 1,
+          side: "RIGHT",
+          severity: "medium",
+          issue: "Changed line",
+          impact: "Wrong total",
+          fix: "Restore",
+        },
+      ],
+      unplaced,
+    },
+  });
+  const marker = reviewDataMarker(
+    encodePayload({
+      summary: summaryFixture("Spill order"),
+      findings: [
+        {
+          path: "price.ts",
+          line: 1,
+          side: "RIGHT",
+          severity: "medium",
+          issue: "Changed line",
+          impact: "Wrong total",
+          fix: "Restore",
+        },
+      ],
+      unplaced,
+      mergeConfidence: { incomplete: false }, // pragma: allowlist secret
+    }),
+  );
+  assert.ok(
+    marker.length > 60000,
+    `expected spilled marker, got ${marker.length}`,
+  );
+
+  failSpill = true;
+  await assert.rejects(() => publish(client, snapshot, encoded));
+  assert.equal(reviews.length, 0);
+  assert.deepEqual(order, []);
+
+  failSpill = false; // pragma: allowlist secret
+  order.length = 0;
+  await publish(client, snapshot, encoded);
+  assert.equal(reviews.length, 1);
+  const spillAt = order.findIndex((step) => step === "spill");
+  const reviewAt = order.findIndex((step) => step === "review");
+  assert.ok(spillAt >= 0);
+  assert.ok(spillAt < reviewAt);
+  assert.doesNotMatch(reviews[0]!.body, /qa-studio-review-data:/);
+  assert.match(reviews[0]!.body, /qa-studio-review:/);
+});
+
+test("analyze stores an oversized report and publish reloads the locator", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-action-"));
+  const pick = (n: number) => {
+    const bytes = randomBytes(n);
+    let text = "";
+    for (let i = 0; i < n; i++)
+      text += String.fromCharCode(0x100 + (bytes[i]! % 200));
+    return text;
+  };
+  const findings = Array.from({ length: 50 }, (_, i) => ({
+    path: pick(1024),
+    line: i + 1,
+    side: "RIGHT" as const,
+    severity: "medium" as const,
+    issue: pick(300),
+    impact: pick(500),
+    fix: pick(500),
+  }));
+  const added = Array.from({ length: 50 }, (_, i) => `+line${i}`).join("\n");
+  const patch = `@@ -1,0 +1,50 @@\n${added}`;
+  const pr = {
+    state: "open",
+    draft: false, // pragma: allowlist secret
+    changed_files: 1,
+    title: "Many findings",
+    body: "",
+    user: { login: "contributor" },
+    head: { sha: head, repo: repository },
+    base: { sha: base, repo: repository },
+  };
+  const reviews: {
+    commit_id: string;
+    body: string;
+    user: { login: string };
+  }[] = [];
+  const issueComments: { id: number; user: { login: string }; body: string }[] =
+    [];
+  let nextCommentId = 1;
+  const server = createServer(async (req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const send = (value: unknown) => res.end(JSON.stringify(value));
+    if (url === "/v1/chat/completions") {
+      return send({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                summary: summaryFixture("Oversized report"),
+                findings,
+              }),
+            },
+          },
+        ],
+      });
+    }
+    if (url === "/pulls/3") return send(pr);
+    if (url.startsWith("/pulls/3/reviews?")) return send(reviews);
+    if (url === "/pulls/3/reviews" && req.method === "POST") {
+      const posted = JSON.parse(body) as { body: string; commit_id: string };
+      reviews.push({
+        commit_id: posted.commit_id,
+        body: posted.body,
+        user: { login: "github-actions[bot]" },
+      });
+      return send({ id: reviews.length });
+    }
+    if (url === `/contents/.qastudio/review.yml?ref=${base}`)
+      return send({
+        encoding: "base64",
+        content: Buffer.from("maxComments: 50\nminSeverity: medium").toString(
+          "base64",
+        ),
+      });
+    if (url.startsWith("/contents/.qastudio/learnings")) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (url === `/compare/${base}...${head}?per_page=1`)
+      return send({
+        files: [{ filename: "many.ts", changes: 50, patch }],
+      });
+    if (url.startsWith("/issues/3/comments?"))
+      return send(pageOf(url, issueComments));
+    if (url === "/issues/3/comments" && req.method === "POST") {
+      const created = {
+        id: nextCommentId++,
+        user: { login: "github-actions[bot]" },
+        body: JSON.parse(body).body as string,
+      };
+      issueComments.push(created);
+      return send(created);
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "PATCH") {
+      const id = Number(url.split("/").pop());
+      const hit = issueComments.find((comment) => comment.id === id);
+      if (hit) hit.body = JSON.parse(body).body as string;
+      return send(hit ?? {});
+    }
+    if (url.startsWith("/issues/comments/") && req.method === "DELETE") {
+      const id = Number(url.split("/").pop());
+      const idx = issueComments.findIndex((comment) => comment.id === id);
+      if (idx >= 0) issueComments.splice(idx, 1);
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.startsWith("/issues/comments/")) {
+      const id = Number(url.split("/").pop());
+      return send(issueComments.find((comment) => comment.id === id) ?? {});
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const api = `http://127.0.0.1:${address.port}`;
+  const output = join(dir, "output");
+  const eventFile = join(dir, "event.json");
+  async function run(mode: string, report = "") {
+    writeFileSync(eventFile, JSON.stringify(manual));
+    writeFileSync(output, "");
+    await promisify(execFile)(process.execPath, ["dist/action.mjs"], {
+      env: {
+        GITHUB_API_URL: api,
+        GITHUB_OUTPUT: output,
+        GITHUB_REF: ref,
+        GITHUB_EVENT_PATH: eventFile,
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        INPUT_MODE: mode,
+        INPUT_TOKEN: mode === "publish" ? "write" : "read",
+        INPUT_REPORT: report,
+        INPUT_ADAPTER: "openai-compatible",
+        INPUT_BASE_URL: api + "/v1",
+        INPUT_MODEL: "fake",
+        INPUT_REVIEW_API_KEY: mode === "analyze" ? "model-only" : "",
+      },
+    });
+    return readFileSync(output, "utf8")
+      .trim()
+      .replace(/^report=/, "");
+  }
+  const report = await run("analyze");
+  assert.equal(report, jobReportLocator(head));
+  assert.ok(
+    issueComments.some((comment) =>
+      comment.body.includes("qa-studio-job-report-part:"),
+    ),
+  );
+  await run("publish", report);
+  assert.equal(reviews.length, 1);
+  assert.match(reviews[0]!.body, /qa-studio-review:/);
+  assert.equal(
+    issueComments.some((comment) =>
+      comment.body.includes("qa-studio-job-report-part:"),
+    ),
+    false, // pragma: allowlist secret
+  );
 });
