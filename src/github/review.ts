@@ -8,7 +8,11 @@ import {
   fitReviewBody,
   formatReviewBody,
 } from "./presentation.js";
-import { decodePayload, encodePayload } from "../core/memory.js";
+import {
+  decodePayload,
+  encodePayload,
+  reviewDataSpillMarker,
+} from "../core/memory.js";
 import { ProgressHeartbeat } from "./progress.js";
 
 export type Snapshot = NonNullable<Awaited<ReturnType<GitHub["load"]>>>;
@@ -153,8 +157,13 @@ export async function publish(
     body: findingComment(f),
   }));
   // Spill before the review marker lands. A later load treats that marker as
-  // done, so a failed spill after post would strand prior findings.
-  if (fitted.spilled) await client.postReviewData(head, payload);
-  await client.post(base, fitted.body, comments);
+  // done, so a failed spill after post would strand prior findings. The review
+  // names this upload so a later publisher cannot replace the posted state.
+  let body = fitted.body;
+  if (fitted.spilled) {
+    const upload = await client.postReviewData(head, payload);
+    body = `${fitted.body}\n\n${reviewDataSpillMarker(head, upload)}`;
+  }
+  await client.post(base, body, comments);
   await client.clearProgress();
 }

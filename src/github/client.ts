@@ -18,9 +18,14 @@ import {
   isJobReportPart,
   isReviewDataPart,
   jobReportPartMarker,
+  newUploadId,
+  openJobReport,
   parseReviewDataPayload,
+  parseReviewDataSpill,
   priorFindingsFromData,
   reviewDataPartMarker,
+  sealJobReport,
+  type JobReportLocator,
   type ReviewData,
 } from "../core/memory.js";
 import { fromDiff, prepare, type Plan } from "../core/review.js";
@@ -432,8 +437,31 @@ export class GitHub {
       sha: latest.commit_id,
       findings: priorFindingsFromData(data),
       summary: data?.summary,
-      incomplete: data?.incomplete === true,
+      // A prior review whose structured marker was truncated cannot prove it
+      // covered the whole diff. Re-read the full comparison on the next push.
+      incomplete: data ? data.incomplete : true,
     };
+  }
+
+  private actorLogin: Promise<string> | undefined;
+
+  /** Login that posted this token's comments. Installation tokens fall back to the Actions bot. */
+  private commentAuthor() {
+    this.actorLogin ??= this.resolveCommentAuthor();
+    return this.actorLogin;
+  }
+
+  private async resolveCommentAuthor() {
+    try {
+      const user = await this.request<{ login?: string } | null>(
+        `${this.api}/user`,
+        { optional: true },
+      );
+      if (user?.login) return user.login;
+    } catch {
+      // GitHub Actions installation tokens cannot call GET /user.
+    }
+    return "github-actions[bot]";
   }
 
   private async listIssueComments() {
@@ -449,9 +477,10 @@ export class GitHub {
   }
 
   async listIssueCommentBodies() {
+    const author = await this.commentAuthor();
     const bodies: string[] = [];
     for (const comment of await this.listIssueComments()) {
-      if (comment.user?.login === "github-actions[bot]" && comment.body)
+      if (comment.user?.login === author && comment.body)
         bodies.push(comment.body);
     }
     return bodies;
@@ -463,25 +492,20 @@ export class GitHub {
   ): Promise<ReviewData | null> {
     const fromBody = extractReviewData(body);
     if (fromBody) return fromBody;
+    const spill = parseReviewDataSpill(body);
     const payload = assembleReviewDataParts(
       sha,
       await this.listIssueCommentBodies(),
+      spill && spill.sha === sha ? spill.upload : undefined,
     );
     return payload ? parseReviewDataPayload(payload) : null;
   }
 
-  private async replaceCommentParts(
-    sha: string,
+  private async postCommentParts(
     payload: string,
     markerFor: (index: number, total: number, chunk: string) => string,
-    owned: (body: string, sha: string) => boolean,
     note: string,
   ) {
-    const previous = (await this.listIssueComments()).filter(
-      (comment) =>
-        comment.user?.login === "github-actions[bot]" &&
-        owned(comment.body, sha),
-    );
     const total = Math.max(1, Math.ceil(payload.length / COMMENT_PART_CHARS));
     for (let i = 0; i < total; i++) {
       const chunk = payload.slice(
@@ -494,47 +518,52 @@ export class GitHub {
         },
       });
     }
-    for (const comment of previous) {
-      try {
-        await this.request(`/issues/comments/${comment.id}`, {
-          method: "DELETE",
-          raw: true,
-        });
-      } catch {
-        /* newest complete part set still assembles */
-      }
-    }
   }
 
   async postReviewData(sha: string, payload: string) {
-    await this.replaceCommentParts(
-      sha,
+    const upload = newUploadId();
+    await this.postCommentParts(
       payload,
-      (index, total, chunk) => reviewDataPartMarker(sha, index, total, chunk),
-      isReviewDataPart,
+      (index, total, chunk) =>
+        reviewDataPartMarker(sha, upload, index, total, chunk),
       "QA Studio review data for the next incremental review. Do not edit.",
     );
+    return upload;
   }
 
   async postJobReport(sha: string, payload: string) {
-    await this.replaceCommentParts(
-      sha,
-      payload,
-      (index, total, chunk) => jobReportPartMarker(sha, index, total, chunk),
-      isJobReportPart,
+    const upload = newUploadId();
+    const { sealed, key } = sealJobReport(payload);
+    await this.postCommentParts(
+      sealed,
+      (index, total, chunk) =>
+        jobReportPartMarker(sha, upload, index, total, chunk),
       "QA Studio job report for the publish step. Do not edit.",
     );
+    return { upload, key };
   }
 
-  async loadJobReport(sha: string) {
-    return assembleJobReportParts(sha, await this.listIssueCommentBodies());
+  async loadJobReport(locator: JobReportLocator) {
+    const stored = assembleJobReportParts(
+      locator.sha,
+      await this.listIssueCommentBodies(),
+      locator.upload ?? undefined,
+    );
+    if (!stored) return null;
+    if (!locator.key) return stored;
+    try {
+      return openJobReport(stored, locator.key);
+    } catch {
+      throw Error("Stored review report could not be read.");
+    }
   }
 
-  async clearJobReport(sha: string) {
+  async clearJobReport(locator: JobReportLocator) {
+    const author = await this.commentAuthor();
     for (const comment of await this.listIssueComments()) {
       if (
-        comment.user?.login !== "github-actions[bot]" ||
-        !isJobReportPart(comment.body, sha)
+        comment.user?.login !== author ||
+        !isJobReportPart(comment.body, locator.sha, locator.upload)
       )
         continue;
       try {

@@ -230,6 +230,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
+    // pragma: allowlist secret
     writeFileSync(eventFile, JSON.stringify(auto ? event : manual));
     writeFileSync(output, "");
     const { stdout } = await promisify(execFile)(
@@ -621,6 +622,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     }),
   );
   async function runLearn(dry = false, mergeToken = "") { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
@@ -1125,7 +1127,7 @@ test("spilled review data loads after more than 500 older issue comments", async
     {
       id: 501,
       user: { login: "github-actions[bot]" },
-      body: reviewDataPartMarker(sha, 1, 1, payload),
+      body: reviewDataPartMarker(sha, "c".repeat(16), 1, 1, payload),
     },
   ];
   const server = createServer((req, res) => {
@@ -1202,12 +1204,42 @@ test("job reports larger than the inline output limit round-trip through comment
     `http://127.0.0.1:${address.port}`,
   );
   const payload = "A".repeat(130000);
-  await client.postJobReport(head, payload);
-  assert.equal(await client.loadJobReport(head), payload);
-  assert.equal(jobReportLocator(head), `qa-studio-job-report:${head}`);
+  const stored = await client.postJobReport(head, payload);
+  const locator = {
+    sha: head,
+    upload: stored.upload,
+    key: stored.key,
+  };
+  assert.equal(await client.loadJobReport(locator), payload);
+  assert.equal(
+    jobReportLocator(head, stored.upload, stored.key),
+    `qa-studio-job-report:${head}:${stored.upload}:${stored.key}`,
+  );
   assert.ok(comments.length >= 3);
-  await client.clearJobReport(head);
-  assert.equal(comments.length, 0);
+  assert.equal(
+    comments.some((comment) => comment.body.includes(payload.slice(0, 40))),
+    Boolean(0),
+  );
+  const partial = await client.postJobReport(head, "B".repeat(130000));
+  comments.pop();
+  assert.equal(await client.loadJobReport(locator), payload);
+  assert.equal(
+    await client.loadJobReport({
+      sha: head,
+      upload: partial.upload,
+      key: partial.key,
+    }),
+    null,
+  );
+  await client.clearJobReport(locator);
+  assert.equal(
+    comments.some((comment) =>
+      comment.body.includes(
+        `qa-studio-job-report-part:${head}:${stored.upload}:`,
+      ),
+    ),
+    Boolean(0),
+  );
 });
 
 test("publish spills review data before posting the review marker", async (t) => {
@@ -1375,7 +1407,21 @@ test("publish spills review data before posting the review marker", async (t) =>
   assert.ok(spillAt >= 0);
   assert.ok(spillAt < reviewAt);
   assert.doesNotMatch(reviews[0]!.body, /qa-studio-review-data:/);
+  assert.match(reviews[0]!.body, /qa-studio-review-data-spill:/);
   assert.match(reviews[0]!.body, /qa-studio-review:/);
+  const posted = await client.loadReviewData(reviews[0]!.body, head);
+  await client.postReviewData(
+    head,
+    encodePayload({
+      summary: summaryFixture("Later publisher"),
+      findings: [],
+      unplaced: [],
+      mergeConfidence: { incomplete: true },
+    }),
+  );
+  const kept = await client.loadReviewData(reviews[0]!.body, head);
+  assert.equal(kept?.findings[0]?.issue, posted?.findings[0]?.issue);
+  assert.equal(kept?.summary?.changes[0]?.text, "Spill order");
 });
 
 test("analyze stores an oversized report and publish reloads the locator", async (t) => {
@@ -1526,7 +1572,20 @@ test("analyze stores an oversized report and publish reloads the locator", async
       .replace(/^report=/, "");
   }
   const report = await run("analyze");
-  assert.equal(report, jobReportLocator(head));
+  assert.match(
+    report,
+    new RegExp(`^qa-studio-job-report:${head}:[a-f0-9]{16}:[A-Za-z0-9_-]+$`),
+  );
+  assert.equal(
+    issueComments.some((comment) =>
+      comment.body.includes("qa-studio-job-report-part:"),
+    ),
+    true,
+  );
+  assert.equal(
+    issueComments.some((comment) => /"findings"/.test(comment.body)),
+    Boolean(0),
+  );
   assert.ok(
     issueComments.some((comment) =>
       comment.body.includes("qa-studio-job-report-part:"),
@@ -1540,5 +1599,103 @@ test("analyze stores an oversized report and publish reloads the locator", async
       comment.body.includes("qa-studio-job-report-part:"),
     ),
     false, // pragma: allowlist secret
+  );
+});
+
+test("a prior review with no structured data is treated as incomplete", async (t) => {
+  const prior = "d".repeat(40);
+  const server = createServer((req, res) => {
+    const url = req.url!.replace("/repos/org/project", "");
+    if (url.startsWith("/pulls/3/reviews?")) {
+      res.end(
+        JSON.stringify([
+          {
+            user: { login: "github-actions[bot]" },
+            commit_id: prior,
+            body: `Partial coverage\n\n<!-- qa-studio-review:${prior} -->`,
+          },
+        ]),
+      );
+      return;
+    }
+    if (url.startsWith("/issues/3/comments?")) {
+      res.end(JSON.stringify([]));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "read",
+    `http://127.0.0.1:${address.port}`,
+  );
+  const review = await client.priorReview();
+  assert.equal(review?.sha, prior);
+  assert.equal(review?.incomplete, true);
+  assert.deepEqual(review?.findings, []);
+});
+
+test("job report parts posted by the token user still load", async (t) => {
+  const comments: { id: number; user: { login: string }; body: string }[] = [];
+  let nextId = 1;
+  const server = createServer(async (req, res) => {
+    const url = req.url ?? "";
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (url === "/user") {
+      res.end(JSON.stringify({ login: "review-bot" }));
+      return;
+    }
+    const path = url.replace("/repos/org/project", "");
+    if (path.startsWith("/issues/3/comments?")) {
+      res.end(JSON.stringify(pageOf(path, comments)));
+      return;
+    }
+    if (path === "/issues/3/comments" && req.method === "POST") {
+      const created = {
+        id: nextId++,
+        user: { login: "review-bot" },
+        body: JSON.parse(body).body as string,
+      };
+      comments.push(created);
+      res.end(JSON.stringify(created));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = new GitHub(
+    {
+      repository: "org/project",
+      number: 3,
+      head,
+      manual: false, // pragma: allowlist secret
+    },
+    "pat",
+    `http://127.0.0.1:${address.port}`,
+  );
+  const payload = "C".repeat(130000);
+  const stored = await client.postJobReport(head, payload);
+  assert.equal(
+    await client.loadJobReport({
+      sha: head,
+      upload: stored.upload,
+      key: stored.key,
+    }),
+    payload,
   );
 });

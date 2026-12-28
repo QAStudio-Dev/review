@@ -9,6 +9,8 @@ import {
   analyze,
   fromDiff,
   prepare,
+  serializeHunk,
+  splitChunk,
   validateReport,
 } from "../src/core/review.js";
 import { summaryFixture } from "./summary-fixture.js";
@@ -398,6 +400,22 @@ test("carry-forward does not place a new finding the reviewed batch missed", asy
   assert.deepEqual(report.findings, [prior]);
   assert.deepEqual(report.unplaced, [fresh]);
   assert.deepEqual(validateReport(report, full, config).unplaced, [fresh]);
+});
+
+test("split hunks keep the serialized size of each piece under the limit", () => {
+  const added = Array.from({ length: 400 }, (_, i) => `+x${i}`).join("\n");
+  const path = "wide.ts";
+  const chunk = fromDiff(
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,0 +1,400 @@\n${added}\n`,
+  )[0]!.chunks[0]!;
+  const pieces = splitChunk(chunk, 2000, path);
+  assert.ok(pieces.length > 1);
+  let lines = 0;
+  for (const piece of pieces) {
+    assert.ok(Buffer.byteLength(serializeHunk(path, piece)) <= 2000);
+    lines += piece.changes.length;
+  }
+  assert.equal(lines, chunk.changes.length);
 });
 
 test("carry-forward keeps a restated prior finding placed", async () => {

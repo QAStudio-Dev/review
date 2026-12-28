@@ -161,20 +161,79 @@ export function splitChunk(chunk: Chunk, limit: number, path: string): Chunk[] {
   let group: Change[] = [];
   let lastOld = chunk.oldStart;
   let lastNew = chunk.newStart;
-  const pieceFits = (changes: Change[]) =>
+  const pathOverhead = Buffer.byteLength(`File ${JSON.stringify(path)}\n`);
+  const lineBytes = chunk.changes.map((change) =>
+    Buffer.byteLength(numberedChange(change)),
+  );
+  type Acc = {
+    count: number;
+    bytes: number;
+    oldLines: number;
+    newLines: number;
+    oldStart: number;
+    newStart: number;
+    sawOld: boolean;
+    sawNew: boolean;
+  };
+  const emptyAcc = (): Acc => ({
+    count: 0,
+    bytes: 0,
+    oldLines: 0,
+    newLines: 0,
+    oldStart: lastOld,
+    newStart: lastNew,
+    sawOld: Boolean(0),
+    sawNew: Boolean(0),
+  });
+  const withChange = (acc: Acc, change: Change, bytes: number): Acc => {
+    const next = { ...acc, count: acc.count + 1, bytes: acc.bytes + bytes };
+    if (change.type !== "add") {
+      next.oldLines++;
+      if (!next.sawOld) {
+        next.sawOld = true;
+        next.oldStart =
+          change.type === "normal"
+            ? (change.ln1 ?? lastOld)
+            : (change.ln ?? lastOld);
+      }
+    }
+    if (change.type !== "del") {
+      next.newLines++;
+      if (!next.sawNew) {
+        next.sawNew = true;
+        next.newStart =
+          change.type === "normal"
+            ? (change.ln2 ?? lastNew)
+            : (change.ln ?? lastNew);
+      }
+    }
+    return next;
+  };
+  const pieceBytes = (acc: Acc) =>
+    pathOverhead +
     Buffer.byteLength(
-      serializeHunk(path, rebuildPiece(chunk, changes, lastOld, lastNew).piece),
-    ) <= limit;
+      `@@ -${acc.oldStart},${acc.oldLines} +${acc.newStart},${acc.newLines} @@`,
+    ) +
+    1 +
+    acc.bytes +
+    Math.max(0, acc.count - 1) +
+    1;
 
-  for (const change of chunk.changes) {
-    if (group.length && !pieceFits([...group, change])) {
+  let acc = emptyAcc();
+  for (let i = 0; i < chunk.changes.length; i++) {
+    const change = chunk.changes[i]!;
+    const next = withChange(acc, change, lineBytes[i]!);
+    if (group.length && pieceBytes(next) > limit) {
       groups.push(group);
       const rebuilt = rebuildPiece(chunk, group, lastOld, lastNew);
       lastOld = rebuilt.lastOld;
       lastNew = rebuilt.lastNew;
       group = [];
+      acc = emptyAcc();
     }
     group.push(change);
+    acc =
+      group.length === 1 ? withChange(emptyAcc(), change, lineBytes[i]!) : next;
   }
   if (group.length) groups.push(group);
 

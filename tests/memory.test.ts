@@ -8,8 +8,10 @@ import {
   encodePayload,
   extractReviewData,
   formatPriorFindings,
+  openJobReport,
   priorFindingsFromData,
   reviewDataPartMarker,
+  sealJobReport,
 } from "../src/core/memory.js";
 import { fromDiff, prepare, type Report } from "../src/core/review.js";
 import { reviewDataMarker } from "../src/github/client.js";
@@ -83,9 +85,10 @@ test("extracts gzip review data markers and spilled parts", () => {
   assert.equal(data?.incomplete, true);
   const sha = "a".repeat(40);
   const mid = Math.ceil(payload.length / 2);
+  const upload = "1".repeat(16);
   const assembled = assembleReviewDataParts(sha, [
-    reviewDataPartMarker(sha, 1, 2, payload.slice(0, mid)),
-    reviewDataPartMarker(sha, 2, 2, payload.slice(mid)),
+    reviewDataPartMarker(sha, upload, 1, 2, payload.slice(0, mid)),
+    reviewDataPartMarker(sha, upload, 2, 2, payload.slice(mid)),
   ]);
   assert.equal(assembled, payload);
   const newer = encodePayload({
@@ -94,11 +97,44 @@ test("extracts gzip review data markers and spilled parts", () => {
     unplaced: [],
   });
   const replaced = assembleReviewDataParts(sha, [
-    reviewDataPartMarker(sha, 1, 2, "old-a"),
-    reviewDataPartMarker(sha, 2, 2, "old-b"),
-    reviewDataPartMarker(sha, 1, 1, newer),
+    reviewDataPartMarker(sha, upload, 1, 2, "b2xkYQ=="),
+    reviewDataPartMarker(sha, upload, 2, 2, "b2xkYg=="),
+    reviewDataPartMarker(sha, "2".repeat(16), 1, 1, newer),
   ]);
   assert.equal(replaced, newer);
+  const partial = assembleReviewDataParts(sha, [
+    reviewDataPartMarker(sha, upload, 1, 2, "b2xkYQ=="),
+    reviewDataPartMarker(sha, upload, 2, 2, "b2xkYg=="),
+    reviewDataPartMarker(sha, "3".repeat(16), 1, 3, "bmV3YQ=="),
+  ]);
+  assert.equal(partial, "b2xkYQ==b2xkYg==");
+  const mixed = assembleReviewDataParts(sha, [
+    reviewDataPartMarker(sha, upload, 1, 3, "b2xkYQ=="),
+    reviewDataPartMarker(sha, upload, 2, 3, "b2xkYg=="),
+    reviewDataPartMarker(sha, upload, 3, 3, "b2xkYw=="),
+    reviewDataPartMarker(sha, "4".repeat(16), 1, 3, "bmV3YQ=="),
+  ]);
+  assert.equal(mixed, "b2xkYQ==b2xkYg==b2xkYw==");
+  assert.equal(
+    assembleReviewDataParts(
+      sha,
+      [
+        reviewDataPartMarker(sha, upload, 1, 2, "b2xkYQ=="),
+        reviewDataPartMarker(sha, upload, 2, 2, "b2xkYg=="),
+        reviewDataPartMarker(sha, "4".repeat(16), 1, 3, "bmV3YQ=="),
+      ],
+      "4".repeat(16),
+    ),
+    null,
+  );
+});
+
+test("seals job reports so comment parts are not the plaintext payload", () => {
+  const payload = encodePayload({ head: "a".repeat(40), report: "findings" });
+  const { sealed, key } = sealJobReport(payload);
+  assert.notEqual(sealed, payload);
+  assert.equal(openJobReport(sealed, key), payload);
+  assert.throws(() => openJobReport(sealed, "b".repeat(43)));
 });
 
 test("extracts structured summary payloads", () => {

@@ -102,7 +102,7 @@ async function main() {
     }
     const locator = parseJobReportLocator(report);
     if (locator) {
-      if (locator !== snapshot.head) throw Error("Stale review report.");
+      if (locator.sha !== snapshot.head) throw Error("Stale review report.");
       const stored = await client.loadJobReport(locator);
       if (!stored) throw Error("Missing stored review report.");
       report = stored;
@@ -164,8 +164,11 @@ async function main() {
     else {
       // Publish receives this value as INPUT_REPORT. Linux rejects a single
       // environment string at 128 KiB, so oversized reports travel as comments.
-      await client.postJobReport(snapshot.head, encoded);
-      output("report", jobReportLocator(snapshot.head));
+      const stored = await client.postJobReport(snapshot.head, encoded);
+      output(
+        "report",
+        jobReportLocator(snapshot.head, stored.upload, stored.key),
+      );
     }
   } catch (error) {
     await client.upsertProgress({ head: revision.head, phase: "failed" });

@@ -1,3 +1,4 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { z } from "zod";
 import {
@@ -15,10 +16,13 @@ import type { Plan, Report } from "./review.js";
 export const MAX_PRIOR_PROMPT_BYTES = 4096;
 export const REVIEW_BODY_LIMIT = 60000;
 const DATA_PART =
-  /<!-- qa-studio-review-data-part:([a-f0-9]{40}):(\d+)\/(\d+):([A-Za-z0-9+/=]+) -->/;
+  /<!-- qa-studio-review-data-part:([a-f0-9]{40}):(?:([a-f0-9]{16}):)?(\d+)\/(\d+):([A-Za-z0-9+/=]+) -->/;
 const JOB_REPORT_PART =
-  /<!-- qa-studio-job-report-part:([a-f0-9]{40}):(\d+)\/(\d+):([A-Za-z0-9+/=]+) -->/;
-const JOB_REPORT_LOCATOR = /^qa-studio-job-report:([a-f0-9]{40})$/;
+  /<!-- qa-studio-job-report-part:([a-f0-9]{40}):(?:([a-f0-9]{16}):)?(\d+)\/(\d+):([A-Za-z0-9+/=]+) -->/;
+const JOB_REPORT_LOCATOR =
+  /^qa-studio-job-report:([a-f0-9]{40})(?::([a-f0-9]{16}):([A-Za-z0-9_-]+))?$/;
+const REVIEW_DATA_SPILL =
+  /<!-- qa-studio-review-data-spill:([a-f0-9]{40}):([a-f0-9]{16}) -->/;
 /** Inline job output stays under Linux's single environment-string limit. */
 export const JOB_REPORT_INLINE_LIMIT = 125000;
 /** Leave room for the part marker inside GitHub's 65,536-character comment cap. */
@@ -80,28 +84,63 @@ export function extractReviewData(body: string | null): ReviewData | null {
   return parseReviewDataPayload(match[1]!);
 }
 
+export function newUploadId() {
+  return randomBytes(8).toString("hex");
+}
+
 export function reviewDataPartMarker(
   sha: string,
+  upload: string,
   index: number,
   total: number,
   chunk: string,
 ) {
-  return `<!-- qa-studio-review-data-part:${sha}:${index}/${total}:${chunk} -->`;
+  return `<!-- qa-studio-review-data-part:${sha}:${upload}:${index}/${total}:${chunk} -->`;
 }
 
-/** Newest complete part set wins, so a retry can replace an earlier spill. */
+export function reviewDataSpillMarker(sha: string, upload: string) {
+  return `<!-- qa-studio-review-data-spill:${sha}:${upload} -->`;
+}
+
+export function parseReviewDataSpill(
+  body: string | null,
+): { sha: string; upload: string } | null {
+  const match = body?.match(REVIEW_DATA_SPILL);
+  if (!match) return null;
+  return { sha: match[1]!, upload: match[2]! };
+}
+
+type PartSet = { total: number; parts: Map<number, string> };
+
+function completePayload(set: PartSet): string | null {
+  if (set.parts.size !== set.total) return null;
+  let payload = "";
+  for (let i = 1; i <= set.total; i++) {
+    const part = set.parts.get(i);
+    if (!part) return null;
+    payload += part;
+  }
+  return payload;
+}
+
+/**
+ * Assemble one upload. Parts from different uploads never mix. When no upload
+ * is named, the newest complete upload wins and a partial newer upload is ignored.
+ */
 function assembleParts(
   sha: string,
   bodies: string[],
   pattern: RegExp,
+  upload?: string | null,
 ): string | null {
-  let total: number | null = null;
-  const parts = new Map<number, string>();
-  for (let i = bodies.length - 1; i >= 0; i--) {
-    const match = bodies[i]!.match(pattern);
+  const generations = new Map<string, PartSet>();
+  const order: string[] = [];
+  for (const body of bodies) {
+    const match = body.match(pattern);
     if (!match || match[1] !== sha) continue;
-    const index = Number(match[2]);
-    const declared = Number(match[3]);
+    const generation = match[2] ?? "";
+    const index = Number(match[3]);
+    const declared = Number(match[4]);
     if (
       !Number.isInteger(index) ||
       !Number.isInteger(declared) ||
@@ -110,57 +149,120 @@ function assembleParts(
       index > declared
     )
       continue;
-    if (total === null) total = declared;
-    if (declared !== total || parts.has(index)) continue;
-    parts.set(index, match[4]!);
+    let set = generations.get(generation);
+    if (!set) {
+      set = { total: declared, parts: new Map() };
+      generations.set(generation, set);
+      order.push(generation);
+    }
+    if (set.total !== declared || set.parts.has(index)) continue;
+    set.parts.set(index, match[5]!);
   }
-  if (total === null || parts.size !== total) return null;
-  let payload = "";
-  for (let i = 1; i <= total; i++) {
-    const part = parts.get(i);
-    if (!part) return null;
-    payload += part;
+  if (upload != null) {
+    const set = generations.get(upload);
+    return set ? completePayload(set) : null;
   }
-  return payload;
+  for (let i = order.length - 1; i >= 0; i--) {
+    const payload = completePayload(generations.get(order[i]!)!);
+    if (payload) return payload;
+  }
+  return null;
 }
 
 export function assembleReviewDataParts(
   sha: string,
   bodies: string[],
+  upload?: string | null,
 ): string | null {
-  return assembleParts(sha, bodies, DATA_PART);
+  return assembleParts(sha, bodies, DATA_PART, upload);
 }
 
-export function jobReportLocator(sha: string) {
+export type JobReportLocator = {
+  sha: string;
+  upload: string | null;
+  key: string | null;
+};
+
+export function jobReportLocator(sha: string, upload?: string, key?: string) {
+  if (upload && key) return `qa-studio-job-report:${sha}:${upload}:${key}`;
   return `qa-studio-job-report:${sha}`;
 }
 
-export function parseJobReportLocator(value: string): string | null {
-  return value.match(JOB_REPORT_LOCATOR)?.[1] ?? null;
+export function parseJobReportLocator(value: string): JobReportLocator | null {
+  const match = value.match(JOB_REPORT_LOCATOR);
+  if (!match) return null;
+  return {
+    sha: match[1]!,
+    upload: match[2] ?? null,
+    key: match[3] ?? null,
+  };
 }
 
 export function jobReportPartMarker(
   sha: string,
+  upload: string,
   index: number,
   total: number,
   chunk: string,
 ) {
-  return `<!-- qa-studio-job-report-part:${sha}:${index}/${total}:${chunk} -->`;
+  return `<!-- qa-studio-job-report-part:${sha}:${upload}:${index}/${total}:${chunk} -->`;
 }
 
 export function assembleJobReportParts(
   sha: string,
   bodies: string[],
+  upload?: string | null,
 ): string | null {
-  return assembleParts(sha, bodies, JOB_REPORT_PART);
+  return assembleParts(sha, bodies, JOB_REPORT_PART, upload);
 }
 
-export function isJobReportPart(body: string, sha: string) {
-  return body.includes(`qa-studio-job-report-part:${sha}:`);
+export function isJobReportPart(
+  body: string,
+  sha: string,
+  upload?: string | null,
+) {
+  if (!body.includes(`qa-studio-job-report-part:${sha}:`)) return false; // pragma: allowlist secret
+  if (upload == null) return true;
+  return body.includes(`qa-studio-job-report-part:${sha}:${upload}:`);
 }
 
 export function isReviewDataPart(body: string, sha: string) {
   return body.includes(`qa-studio-review-data-part:${sha}:`);
+}
+
+/** Encrypt an oversized job report so PR comments are not a readable handoff. */
+export function sealJobReport(payload: string): {
+  sealed: string;
+  key: string;
+} {
+  const key = randomBytes(32);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([
+    cipher.update(payload, "utf8"),
+    cipher.final(),
+  ]);
+  return {
+    sealed: Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString(
+      "base64",
+    ),
+    key: key.toString("base64url"),
+  };
+}
+
+export function openJobReport(sealed: string, key: string): string {
+  const buf = Buffer.from(sealed, "base64");
+  if (buf.length < 28) throw Error("Stored review report could not be read.");
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    Buffer.from(key, "base64url"),
+    buf.subarray(0, 12),
+  );
+  decipher.setAuthTag(buf.subarray(12, 28));
+  return Buffer.concat([
+    decipher.update(buf.subarray(28)),
+    decipher.final(),
+  ]).toString("utf8");
 }
 
 export function priorFindingsFromData(data: ReviewData | null): Finding[] {
