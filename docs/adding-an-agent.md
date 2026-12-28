@@ -1,3 +1,8 @@
+---
+title: Custom agents
+description: Connect another agent with a trusted wrapper, or contribute a built-in adapter.
+---
+
 # Connect another agent
 
 Start by replaying the [demo wrapper](../examples/custom-agent/wrap.mjs). It makes no network calls and does not perform a real review. Use a private scratch directory; previews contain source code.

@@ -23,7 +23,11 @@
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "review": "tsx src/cli.ts",
-    "eval": "tsx evals/run.ts"
+    "eval": "tsx evals/run.ts",
+    "docs:dev": "npm --prefix website run dev",
+    "docs:build": "npm --prefix website run build",
+    "docs:preview": "npm --prefix website run preview",
+    "docs:check": "npm --prefix website run check"
   },
   "dependencies": {
     "parse-diff": "0.14.0",
