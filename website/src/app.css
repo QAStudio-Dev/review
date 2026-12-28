@@ -33,6 +33,10 @@
 	box-sizing: border-box;
 }
 
+html {
+	scroll-padding-top: 4.5rem;
+}
+
 html,
 body {
 	margin: 0;
@@ -322,6 +326,10 @@ img {
 }
 
 @media (max-width: 860px) {
+	html {
+		scroll-padding-top: 11.5rem;
+	}
+
 	.top {
 		flex-wrap: wrap;
 	}

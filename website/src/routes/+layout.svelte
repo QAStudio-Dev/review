@@ -66,11 +66,11 @@
 		>
 			Menu
 		</button>
-		<a class="brand" href={resolve('/')} onclick={closeMenu}>
+		<a class="brand" href={resolve('/')} onclick={closeMenu} aria-label="QA Studio Review docs">
 			<img
 				class="wordmark-light"
 				src={asset('/qa-studio-wordmark.png')}
-				alt="QA Studio"
+				alt=""
 				width="160"
 				height="28"
 			/>
@@ -81,7 +81,7 @@
 				width="160"
 				height="28"
 			/>
-			<span>Review docs</span>
+			<span aria-hidden="true">Review docs</span>
 		</a>
 		<div class="search">
 			<label class="skip" for="docs-search">Search docs</label>
