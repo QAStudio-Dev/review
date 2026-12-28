@@ -135,6 +135,10 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   let calls = 0;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -223,6 +227,7 @@ test("bundled action: approval, immutable diff, isolated publish, stale heads an
   const output = join(dir, "output");
   const eventFile = join(dir, "event.json");
   async function run(mode: string, report = "", auto = false) { // pragma: allowlist secret
+    // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
@@ -334,6 +339,10 @@ test("re-review uses prior findings and incremental compare; missing prior SHA f
   let missingPrior = false; // pragma: allowlist secret
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -515,6 +524,10 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
   const expectedBranch = `qa-studio/learnings-3-${head.slice(0, 7)}`;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -627,6 +640,7 @@ test("learn mode dry-run skips empty curator changes and writes only learnings p
     // pragma: allowlist secret
     // pragma: allowlist secret
     // pragma: allowlist secret
+    // pragma: allowlist secret
     writeFileSync(output, "");
     await promisify(execFile)(process.execPath, ["dist/action.mjs"], {
       env: {
@@ -686,6 +700,10 @@ test("progress upsert reuses one sticky comment across head SHAs", async (t) => 
     ];
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -750,6 +768,10 @@ test("progress upsert stops after another head takes over the sticky comment", a
   let patches = 0;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -835,6 +857,10 @@ test("progress ownership GET failure does not create a second sticky comment", a
   let getFails = false; // pragma: allowlist secret
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -922,6 +948,10 @@ test("GitHub.request retries socket close then succeeds on defaultBranchSha", as
   let refHits = 0;
   const server = createServer((req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     if (url === "/git/ref/heads/main") {
       refHits++;
       if (refHits === 1) {
@@ -982,6 +1012,10 @@ test("GitHub.request retries POST on HTTP 429 with Retry-After", async (t) => {
   let blobHits = 0;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     for await (const _ of req) {
       /* drain */
     }
@@ -1043,6 +1077,10 @@ test("GitHub.request does not retry POST after socket close", async (t) => {
   let blobHits = 0;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     for await (const _ of req) {
       /* drain */
     }
@@ -1132,6 +1170,10 @@ test("spilled review data loads after more than 500 older issue comments", async
   ];
   const server = createServer((req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     if (url.startsWith("/issues/3/comments?")) {
       res.end(JSON.stringify(pageOf(url, comments)));
       return;
@@ -1163,6 +1205,10 @@ test("job reports larger than the inline output limit round-trip through comment
   let nextId = 1;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     if (url.startsWith("/issues/3/comments?")) {
@@ -1258,6 +1304,10 @@ test("publish spills review data before posting the review marker", async (t) =>
   };
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -1464,6 +1514,10 @@ test("analyze stores an oversized report and publish reloads the locator", async
   let nextCommentId = 1;
   const server = createServer(async (req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     const send = (value: unknown) => res.end(JSON.stringify(value));
@@ -1606,6 +1660,10 @@ test("a prior review with no structured data is treated as incomplete", async (t
   const prior = "d".repeat(40);
   const server = createServer((req, res) => {
     const url = req.url!.replace("/repos/org/project", "");
+    if (url === "/user") {
+      res.writeHead(403).end();
+      return;
+    }
     if (url.startsWith("/pulls/3/reviews?")) {
       res.end(
         JSON.stringify([
@@ -1697,5 +1755,66 @@ test("job report parts posted by the token user still load", async (t) => {
       key: stored.key,
     }),
     payload,
+  );
+});
+
+test("a failed user lookup does not ignore the token user's job report", async (t) => {
+  const comments: { id: number; user: { login: string }; body: string }[] = [];
+  let nextId = 1;
+  let userStatus = 200;
+  const server = createServer(async (req, res) => {
+    const url = req.url ?? "";
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (url === "/user") {
+      if (userStatus !== 200) {
+        res.writeHead(userStatus).end();
+        return;
+      }
+      res.end(JSON.stringify({ login: "review-bot" }));
+      return;
+    }
+    const path = url.replace("/repos/org/project", "");
+    if (path.startsWith("/issues/3/comments?")) {
+      res.end(JSON.stringify(pageOf(path, comments)));
+      return;
+    }
+    if (path === "/issues/3/comments" && req.method === "POST") {
+      const created = {
+        id: nextId++,
+        user: { login: "review-bot" },
+        body: JSON.parse(body).body as string,
+      };
+      comments.push(created);
+      res.end(JSON.stringify(created));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  t.after(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const target = {
+    repository: "org/project",
+    number: 3,
+    head,
+    manual: false, // pragma: allowlist secret
+  };
+  const api = `http://127.0.0.1:${address.port}`;
+  const writer = new GitHub(target, "pat", api);
+  const payload = "D".repeat(130000);
+  const stored = await writer.postJobReport(head, payload);
+  userStatus = 500;
+  const reader = new GitHub(target, "pat", api);
+  await assert.rejects(
+    () =>
+      reader.loadJobReport({
+        sha: head,
+        upload: stored.upload,
+        key: stored.key,
+      }),
+    /HTTP 500/,
   );
 });

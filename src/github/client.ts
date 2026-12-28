@@ -453,15 +453,18 @@ export class GitHub {
 
   private async resolveCommentAuthor() {
     try {
-      const user = await this.request<{ login?: string } | null>(
-        `${this.api}/user`,
-        { optional: true },
-      );
+      const user = await this.request<{ login?: string }>(`${this.api}/user`);
       if (user?.login) return user.login;
-    } catch {
-      // GitHub Actions installation tokens cannot call GET /user.
+      throw Error("GitHub user lookup returned no login.");
+    } catch (error) {
+      // Installation tokens cannot call GET /user and receive HTTP 403.
+      if (
+        error instanceof Error &&
+        error.message.startsWith("GitHub returned HTTP 403.")
+      )
+        return "github-actions[bot]";
+      throw error;
     }
-    return "github-actions[bot]";
   }
 
   private async listIssueComments() {
