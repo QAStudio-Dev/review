@@ -1,5 +1,7 @@
 # Trust and data flow
 
+Public docs: [review.qastudio.dev/trust](https://review.qastudio.dev/trust).
+
 The workflow is meant for GitHub-hosted Ubuntu runners. Treat the caller workflow, base branch, pinned actions, provider runtimes and people with repository write access as trusted. An author who can push a branch in the same repository may change its workflow before review. Protect workflow files, restrict write access, and use forks for untrusted contributors. Do not enable automatic runs if that trust assumption is wrong.
 
 - Keep fork secrets and write tokens disabled. The manual workflow on the default branch approves a specific PR head SHA, not a contributor or branch. Neither review job checks out, builds, tests or executes PR code. The project's own keyless CI is separate.

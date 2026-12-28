@@ -1,6 +1,8 @@
 # Contributing to QA Studio Review
 
-Bring a small example of a missed bug, a false positive, or an integration that makes another agent useful. No model key is required to contribute.
+Bring a small example of a missed bug, a false positive, or an integration that makes another agent useful. No model key is required to contribute. <!-- pragma: allowlist secret -->
+
+Public docs: [review.qastudio.dev/contributing](https://review.qastudio.dev/contributing). Docs site development: `npm ci --prefix website && npm run docs:dev`.
 
 ## Reproduce a review
 
@@ -19,7 +21,7 @@ The build generates `dist/` and `schemas/review.schema.json`; commit them with s
 ## Share an example, not your repository
 
 1. Recreate the behavior in a **synthetic**, minimal unified diff. Remove real identifiers, private code, secrets, logs and customer information. Only submit content you can license under MIT.
-2. Copy a case in [evals/cases](evals/cases). Include the reason, one small diff and the expected comments. Use one comment per expected changed line, medium or high severity. For a false positive use `expected: []`. A pair of nearly identical broken and safe cases is especially useful.
+2. Copy a case in [evals/cases](evals/cases). Include the reason, one small diff and the expected comments. Use one comment per expected changed line, medium or high severity. For a false positive use `expected: []`. A pair of nearly identical broken and safe cases is especially useful. <!-- pragma: allowlist secret -->
 3. Framework-wide agent pitfalls (for example Svelte 5 reactivity, Prisma reset, auth/CSRF) belong in `src/core/frameworks/*` packs plus matching eval cases, not only in a consuming repo's `guidance`. Register new packs from `src/core/frameworks/index.ts`.
 4. Run `npm run eval`. Offline replay feeds the expected answers through policy and placement, not a model. Check that paths and sides match and nothing is skipped.
 5. Open a PR explaining the behavior, expected fix and test results. Keep changes to prompts, adapters or filters focused. See [adding an agent](docs/adding-an-agent.md).

@@ -1,6 +1,11 @@
+---
+title: Agent setup prompt
+description: Prompt for Cursor, Claude Code, Codex, or Grok Build to add QA Studio Review to a consumer repository.
+---
+
 # Agent setup prompt
 
-Use this when an AI coding agent should add QA Studio Review to a **consumer** repository (the one that gets PR reviews).
+Use this when an AI coding agent should add QA Studio Review to a **consumer** repository (the one that gets PR reviews). Human docs: [review.qastudio.dev/setup](https://review.qastudio.dev/setup).
 
 1. Open that repo in Cursor, Claude Code, Codex, Grok Build, or similar.
 2. Paste the **Prompt** block below.
@@ -21,9 +26,11 @@ Add a GitHub Actions caller workflow so same-repository pull requests get an adv
 1. Caller example (copy structure from here):
    https://raw.githubusercontent.com/QAStudio-Dev/review/main/examples/review.yml
 2. Human setup docs:
-   https://raw.githubusercontent.com/QAStudio-Dev/review/main/README.md
+   https://review.qastudio.dev/setup
+   Fallback: https://raw.githubusercontent.com/QAStudio-Dev/review/main/docs/setup.md
 3. Trust / secrets model (required reading before enabling keys):
-   https://raw.githubusercontent.com/QAStudio-Dev/review/main/SECURITY.md
+   https://review.qastudio.dev/trust
+   Fallback: https://raw.githubusercontent.com/QAStudio-Dev/review/main/SECURITY.md
 4. Optional Svelte guidance example (only if this repo is Svelte/SvelteKit):
    https://raw.githubusercontent.com/QAStudio-Dev/review/main/examples/svelte-guidance.yml
 
@@ -79,7 +86,7 @@ The agent writes the workflow; only you should create provider keys.
 1. Create the API key and store it under **Settings → Secrets and variables → Actions** (`GROK_BUILD_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`).
 2. Merge the workflow PR to the default branch.
 3. If learnings follow-up PRs are enabled: **Allow GitHub Actions to create and approve pull requests**.
-4. If you enabled auto-merge learnings: create the PAT (see README Repo learnings), store it as the secret named in the workflow, and keep `token: ${{ github.token }}` for create.
+4. If you enabled auto-merge learnings: create the PAT (see [Repo learnings](learnings.md)), store it as the secret named in the workflow, and keep `token: ${{ github.token }}` for create.
 5. Open a non-draft same-repository PR and check **Actions → PR review**.
 
-Other adapters: [adding an agent](adding-an-agent.md). Trust boundaries: [SECURITY.md](../SECURITY.md). Full setup: [README](../README.md#setup).
+Other adapters: [adding an agent](adding-an-agent.md). Trust boundaries: [SECURITY.md](../SECURITY.md). Full setup: [Setup](setup.md).

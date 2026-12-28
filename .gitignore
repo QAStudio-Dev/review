@@ -1,4 +1,7 @@
 node_modules/
+website/node_modules/
+website/.svelte-kit/
+website/build/
 *.tgz
 .env*
 coverage/
