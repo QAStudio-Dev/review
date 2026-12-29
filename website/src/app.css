@@ -1,56 +1,286 @@
-:root {
-	color-scheme: light;
-	--bg: #f6f4f1;
-	--bg-elev: #fffdfb;
-	--ink: #1c1917;
-	--muted: #57534e;
-	--line: #e7e0d8;
-	--accent: #d9433e;
-	--accent-soft: rgba(217, 67, 62, 0.12);
-	--code-bg: #f3eee8;
-	--shadow: 0 10px 30px rgba(28, 25, 23, 0.06);
-	--sidebar: 17.5rem;
-	font-family:
-		'IBM Plex Sans',
-		'Segoe UI',
-		sans-serif;
+@import 'tailwindcss';
+@import '@fontsource/fira-mono/400.css';
+@plugin '@tailwindcss/forms';
+@plugin '@tailwindcss/typography';
+
+/* Custom variant for data-mode dark mode strategy */
+@custom-variant dark (&:where([data-mode=dark], [data-mode=dark] *));
+
+@import '@skeletonlabs/skeleton';
+@import '@skeletonlabs/skeleton-svelte';
+@import '@skeletonlabs/skeleton/themes/concord';
+
+/* Custom card shadows */
+.card {
+	box-shadow:
+		0 1px 3px 0 rgb(0 0 0 / 0.1),
+		0 1px 2px -1px rgb(0 0 0 / 0.1);
 }
 
-:root[data-mode='dark'] {
-	color-scheme: dark;
-	--bg: #141210;
-	--bg-elev: #1c1917;
-	--ink: #f5f0ea;
-	--muted: #b7b0a8;
-	--line: #3f3a36;
-	--accent: #ff897c;
-	--accent-soft: rgba(255, 137, 124, 0.14);
-	--code-bg: #241f1c;
-	--shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+.card:hover {
+	box-shadow:
+		0 10px 15px -3px rgb(0 0 0 / 0.1),
+		0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
 
-* {
-	box-sizing: border-box;
+/* Syntax highlighting for docs code blocks */
+.prose pre {
+	overflow-x: auto !important;
+	border-radius: 0.5rem !important;
+	margin: 0 !important;
+	padding: 1rem !important;
+}
+
+.prose code {
+	@apply text-sm;
+}
+
+/* Inline code styling */
+.prose :not(pre) > code {
+	@apply rounded bg-surface-200-800 px-1.5 py-0.5 font-mono text-sm;
+}
+
+/* Typography plugin adds decorative backticks; docs already wrap code in <code>. */
+.prose :where(code):not(:where(pre *))::before,
+.prose :where(code):not(:where(pre *))::after {
+	content: none;
+}
+
+.prose :where(blockquote):not(:where([class~='not-prose'] *)) {
+	margin: 1rem 0;
+	padding: 0.2rem 0 0.2rem 1rem;
+	border-left: 3px solid var(--color-qa-coral);
+	color: var(--color-qa-copy);
+	font-style: normal;
+	font-weight: 400;
+	quotes: none;
+}
+
+.prose blockquote p:first-of-type::before,
+.prose blockquote p:last-of-type::after {
+	content: none;
+}
+
+/* Code block styling - Shiki provides inline styles, reset all padding/margin */
+.prose pre code {
+	background: transparent !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	display: block !important;
+}
+
+/* Shiki theme switching - override inline styles in dark mode */
+:where([data-mode='dark'], [data-mode='dark'] *) .prose pre.shiki,
+:where([data-mode='dark'], [data-mode='dark'] *) .prose pre.shiki span {
+	color: var(--shiki-dark) !important;
+	background-color: var(--shiki-dark-bg) !important;
+}
+
+/*
+ * Tailwind Typography (`prose`) defaults to dark body text.
+ * Concord's *-50-950 pairings are mid-chroma in dark mode, so that
+ * default color is unreadable. Invert prose whenever data-mode=dark.
+ */
+[data-mode='dark'] .prose {
+	--tw-prose-body: var(--tw-prose-invert-body);
+	--tw-prose-headings: var(--tw-prose-invert-headings);
+	--tw-prose-lead: var(--tw-prose-invert-lead);
+	--tw-prose-links: var(--tw-prose-invert-links);
+	--tw-prose-bold: var(--tw-prose-invert-bold);
+	--tw-prose-counters: var(--tw-prose-invert-counters);
+	--tw-prose-bullets: var(--tw-prose-invert-bullets);
+	--tw-prose-hr: var(--tw-prose-invert-hr);
+	--tw-prose-quotes: var(--tw-prose-invert-quotes);
+	--tw-prose-quote-borders: var(--tw-prose-invert-quote-borders);
+	--tw-prose-captions: var(--tw-prose-invert-captions);
+	--tw-prose-kbd: var(--tw-prose-invert-kbd);
+	--tw-prose-code: var(--tw-prose-invert-code);
+	--tw-prose-pre-code: var(--tw-prose-invert-pre-code);
+	--tw-prose-pre-bg: var(--tw-prose-invert-pre-bg);
+	--tw-prose-th-borders: var(--tw-prose-invert-th-borders);
+	--tw-prose-td-borders: var(--tw-prose-invert-td-borders);
+	color: var(--color-surface-50);
+}
+
+/* QA Studio brand tokens (style guide) — keep Concord + data-mode switcher */
+@theme static {
+	--font-qa-display: 'QA Facet Solid', system-ui, sans-serif;
+	--font-qa-body: 'Inter', system-ui, sans-serif;
+	--color-qa-canvas: #f8f9fb;
+	--color-qa-surface: #ffffff;
+	--color-qa-ink: #292e36;
+	--color-qa-copy: #48515e;
+	--color-qa-coral: #f45e54;
+	--color-qa-hover: #ff897c;
+	--color-qa-deep: #d9433e;
+	--color-qa-action: #15191f;
+	--color-qa-link: #b5322d;
+	--color-qa-line: #dde1e7;
+	--color-qa-edge: #767f8c;
+	--color-qa-success: #176447;
+	--color-qa-warning: #855000;
+	--color-qa-error: #a32133;
 }
 
 html {
+	color-scheme: light;
 	scroll-padding-top: 4.5rem;
+}
+
+html[data-mode='dark'] {
+	color-scheme: dark;
+	--color-qa-canvas: #15191f;
+	--color-qa-surface: #22272f;
+	--color-qa-ink: #f8f9fb;
+	--color-qa-copy: #cdd4de;
+	--color-qa-hover: #ff897c;
+	--color-qa-link: #ff998e;
+	--color-qa-line: #39424f;
+	--color-qa-edge: #8995a5;
+	--color-qa-success: #70dbac;
+	--color-qa-warning: #ffd281;
+	--color-qa-error: #ff9daa;
+}
+
+/* Remap Concord scales to QA coral / graphite so existing primary-* presets match brand */
+[data-theme='concord'] {
+	--typo-base--font-family: var(--font-qa-body);
+	--typo-heading--font-family: var(--font-qa-display);
+	--typo-heading--font-weight: 400;
+	--typo-heading--letter-spacing: 0.006em;
+	--typo-anchor--color-light: #b5322d;
+	--typo-anchor--color-dark: #ff998e;
+	--typo-anchor--text-decoration-line: underline;
+	--typo-anchor--text-underline-offset: 0.2em;
+	--color-root-bg-light: #f8f9fb;
+	--color-root-bg-dark: #15191f;
+
+	--color-primary-50: #fff1ef;
+	--color-primary-100: #ffd9d5;
+	--color-primary-200: #ffb7af;
+	--color-primary-300: #ff968b;
+	--color-primary-400: #ff897c;
+	--color-primary-500: #f45e54;
+	--color-primary-600: #d9433e;
+	--color-primary-700: #b5322d;
+	--color-primary-800: #8f2824;
+	--color-primary-900: #6b1f1c;
+	--color-primary-950: #3f1210;
+	/* Action ink on coral — not white (3.19:1 fails WCAG for UI text) */
+	--color-primary-contrast-dark: #15191f;
+	--color-primary-contrast-light: #15191f;
+	--color-primary-contrast-50: #15191f;
+	--color-primary-contrast-100: #15191f;
+	--color-primary-contrast-200: #15191f;
+	--color-primary-contrast-300: #15191f;
+	--color-primary-contrast-400: #15191f;
+	--color-primary-contrast-500: #15191f;
+	--color-primary-contrast-600: #f8f9fb;
+	--color-primary-contrast-700: #f8f9fb;
+	--color-primary-contrast-800: #f8f9fb;
+	--color-primary-contrast-900: #f8f9fb;
+	--color-primary-contrast-950: #f8f9fb;
+
+	--color-secondary-50: #fff1ef;
+	--color-secondary-100: #ffd9d5;
+	--color-secondary-200: #ffb7af;
+	--color-secondary-300: #ff968b;
+	--color-secondary-400: #ff897c;
+	--color-secondary-500: #f45e54;
+	--color-secondary-600: #d9433e;
+	--color-secondary-700: #b5322d;
+	--color-secondary-800: #8f2824;
+	--color-secondary-900: #6b1f1c;
+	--color-secondary-950: #3f1210;
+	--color-secondary-contrast-dark: #15191f;
+	--color-secondary-contrast-light: #15191f;
+	--color-secondary-contrast-500: #15191f;
+
+	--color-success-500: #176447;
+	--color-success-400: #1f7a56;
+	--color-success-600: #124f37;
+	--color-success-contrast-500: #f8f9fb;
+	--color-warning-500: #855000;
+	--color-warning-400: #a36600;
+	--color-warning-600: #6b4000;
+	--color-warning-contrast-500: #f8f9fb;
+	--color-error-500: #a32133;
+	--color-error-400: #c23a4a;
+	--color-error-600: #821928;
+	--color-error-contrast-500: #f8f9fb;
+
+	--color-surface-50: #f8f9fb;
+	--color-surface-100: #eef1f5;
+	--color-surface-200: #dde1e7;
+	--color-surface-300: #c5ccd6;
+	--color-surface-400: #8995a5;
+	--color-surface-500: #767f8c;
+	--color-surface-600: #5c6572;
+	--color-surface-700: #48515e;
+	--color-surface-800: #39424f;
+	--color-surface-900: #22272f;
+	--color-surface-950: #15191f;
+}
+
+html[data-mode='dark'][data-theme='concord'] {
+	--color-success-500: #70dbac;
+	--color-success-400: #8fe4bd;
+	--color-success-600: #4fc890;
+	--color-success-contrast-500: #15191f;
+	--color-warning-500: #ffd281;
+	--color-warning-400: #ffe0a3;
+	--color-warning-600: #f0b85a;
+	--color-warning-contrast-500: #15191f;
+	--color-error-500: #ff9daa;
+	--color-error-400: #ffb6bf;
+	--color-error-600: #f07a8a;
+	--color-error-contrast-500: #15191f;
+}
+
+/* Hardcoded text-white on coral fills → action ink for contrast */
+.bg-primary-500.text-white,
+.bg-primary-400.text-white,
+.bg-primary-600.text-white,
+.bg-secondary-500.text-white {
+	color: #15191f;
+}
+
+/* Keep muted text-surface-500 at #767f8c; only the filled badge needs the darker pair */
+.preset-filled-surface-500 {
+	background-color: #5c6572;
+	color: #f8f9fb;
+}
+
+/* Site headers use QA Facet Solid; real 400/500/700 cuts (no synthetic bold) */
+:where(h1, h2, h3, h4, h5, h6) {
+	font-family: var(--font-qa-display);
+	font-weight: 400;
+	font-synthesis: none;
+	font-kerning: normal;
+	letter-spacing: 0.006em;
+}
+
+.qa-link {
+	color: var(--color-qa-link);
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.qa-link:hover {
+	color: var(--color-qa-ink);
+}
+
+:is(a, button, input, textarea, select, [tabindex]):focus-visible {
+	outline: 3px solid var(--color-qa-link);
+	outline-offset: 3px;
 }
 
 html,
 body {
-	margin: 0;
 	min-height: 100%;
-	background: var(--bg);
-	color: var(--ink);
-}
-
-body {
-	line-height: 1.6;
-}
-
-a {
-	color: var(--accent);
+	background: var(--color-qa-canvas);
+	color: var(--color-qa-copy);
+	font-family: var(--font-qa-body);
 }
 
 img {
@@ -65,7 +295,8 @@ img {
 .skip:focus {
 	left: 1rem;
 	top: 1rem;
-	background: var(--bg-elev);
+	background: var(--color-qa-surface);
+	color: var(--color-qa-ink);
 	padding: 0.5rem 0.75rem;
 	z-index: 20;
 }
@@ -86,9 +317,6 @@ img {
 	align-items: center;
 	gap: 0.75rem;
 	padding: 0.75rem 1rem;
-	border-bottom: 1px solid var(--line);
-	background: color-mix(in srgb, var(--bg) 88%, transparent);
-	backdrop-filter: blur(10px);
 	min-width: 0;
 	max-width: 100%;
 }
@@ -119,43 +347,19 @@ img {
 	gap: 0.5rem;
 }
 
-.icon-btn,
-.menu-btn {
-	border: 1px solid var(--line);
-	background: var(--bg-elev);
-	color: var(--ink);
-	border-radius: 0.6rem;
-	min-height: 2.4rem;
-	padding: 0 0.75rem;
-	cursor: pointer;
-}
-
 .search {
 	position: relative;
 	flex: 1;
 	max-width: 22rem;
 }
 
-.search input {
-	width: 100%;
-	min-height: 2.4rem;
-	border: 1px solid var(--line);
-	border-radius: 0.6rem;
-	padding: 0 0.75rem;
-	background: var(--bg-elev);
-	color: var(--ink);
-}
-
 .search-results {
 	position: absolute;
 	inset: calc(100% + 0.35rem) 0 auto;
-	background: var(--bg-elev);
-	border: 1px solid var(--line);
-	border-radius: 0.7rem;
-	box-shadow: var(--shadow);
 	max-height: 18rem;
 	overflow: auto;
 	padding: 0.35rem;
+	z-index: 20;
 }
 
 .search-results a {
@@ -168,25 +372,23 @@ img {
 
 .search-results a:hover,
 .search-results a:focus {
-	background: var(--accent-soft);
+	background: color-mix(in srgb, var(--color-primary-500) 14%, transparent);
 }
 
 .search-results small {
 	display: block;
-	color: var(--muted);
+	color: var(--color-qa-copy);
 }
 
 .frame {
 	display: grid;
-	grid-template-columns: var(--sidebar) minmax(0, 1fr);
+	grid-template-columns: 17.5rem minmax(0, 1fr);
 	min-height: 0;
 	min-width: 0;
 }
 
 .sidebar {
-	border-right: 1px solid var(--line);
 	padding: 1.25rem 0.85rem 2rem;
-	background: var(--bg-elev);
 }
 
 .sidebar nav {
@@ -196,15 +398,14 @@ img {
 }
 
 .sidebar a {
-	color: var(--muted);
+	color: var(--color-qa-copy);
 	text-decoration: none;
 	padding: 0.45rem 0.7rem;
 	border-radius: 0.5rem;
 }
 
 .sidebar a[aria-current='page'] {
-	background: var(--accent-soft);
-	color: var(--ink);
+	color: var(--color-qa-ink);
 	font-weight: 650;
 }
 
@@ -219,69 +420,26 @@ img {
 	min-width: 0;
 }
 
-.article h1 {
-	font-size: clamp(1.8rem, 4vw, 2.4rem);
-	line-height: 1.2;
-	margin-top: 0;
-}
-
-.article h2 {
-	margin-top: 2rem;
-}
-
 .code-wrap {
 	position: relative;
 	margin: 1rem 0;
 	max-width: 100%;
 }
 
-.article pre {
-	overflow: auto;
+.prose pre {
 	max-width: 100%;
-	border-radius: 0.7rem;
-	border: 1px solid var(--line);
-	background: var(--code-bg) !important;
+	border: 1px solid var(--color-qa-line);
 }
 
 .code-wrap pre {
-	margin: 0;
-	padding-top: 2rem;
+	padding-top: 2.25rem !important;
 }
 
-.article pre code {
-	font-family: 'IBM Plex Mono', ui-monospace, monospace;
-	font-size: 0.9rem;
-}
-
-.article :not(pre) > code {
-	background: var(--code-bg);
-	padding: 0.1rem 0.35rem;
-	border-radius: 0.35rem;
-	font-size: 0.92em;
-}
-
-.article table {
+.prose table {
 	display: block;
 	width: 100%;
 	max-width: 100%;
 	overflow-x: auto;
-	border-collapse: collapse;
-	font-size: 0.95rem;
-}
-
-.article th,
-.article td {
-	border: 1px solid var(--line);
-	padding: 0.5rem 0.65rem;
-	text-align: left;
-	vertical-align: top;
-}
-
-.article blockquote {
-	margin: 1rem 0;
-	padding: 0.2rem 0 0.2rem 1rem;
-	border-left: 3px solid var(--accent);
-	color: var(--muted);
 }
 
 .copy-btn {
@@ -289,13 +447,6 @@ img {
 	top: 0.4rem;
 	right: 0.45rem;
 	z-index: 1;
-	border: 1px solid var(--line);
-	background: var(--bg-elev);
-	color: var(--ink);
-	border-radius: 0.4rem;
-	font-size: 0.75rem;
-	padding: 0.15rem 0.45rem;
-	cursor: pointer;
 }
 
 .page-meta {
@@ -304,25 +455,18 @@ img {
 	gap: 1rem;
 	margin-top: 2.5rem;
 	padding-top: 1rem;
-	border-top: 1px solid var(--line);
-	color: var(--muted);
+	border-top: 1px solid var(--color-qa-line);
+	color: var(--color-qa-copy);
 	font-size: 0.92rem;
 }
 
 .footer {
-	border-top: 1px solid var(--line);
 	padding: 1rem 1.25rem 1.4rem;
-	color: var(--muted);
 	font-size: 0.9rem;
 	display: flex;
 	justify-content: space-between;
 	gap: 1rem;
 	flex-wrap: wrap;
-}
-
-.progress {
-	height: 12px;
-	width: auto;
 }
 
 @media (max-width: 860px) {
@@ -350,7 +494,7 @@ img {
 	.sidebar {
 		display: none;
 		border-right: 0;
-		border-bottom: 1px solid var(--line);
+		border-bottom: 1px solid var(--color-qa-line);
 	}
 
 	.sidebar.open {
@@ -366,10 +510,4 @@ img {
 	.brand span {
 		display: none;
 	}
-}
-
-:root[data-mode='dark'] .article .shiki,
-:root[data-mode='dark'] .article .shiki span {
-	color: var(--shiki-dark) !important;
-	background-color: var(--shiki-dark-bg) !important;
 }

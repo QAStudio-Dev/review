@@ -2,6 +2,7 @@
 	import { resolve, asset } from '$app/paths';
 	import { page } from '$app/state';
 	import '../app.css';
+	import '$lib/fonts/qa-facet.css';
 
 	let { children, data } = $props();
 
@@ -55,10 +56,12 @@
 
 <a class="skip" href="#content">Skip to content</a>
 
-<div class="shell">
-	<header class="top">
+<div class="shell bg-surface-50-950 text-surface-950-50">
+	<header
+		class="top sticky top-0 z-50 border-b border-surface-200-800 bg-surface-50-950/85 backdrop-blur-md"
+	>
 		<button
-			class="menu-btn"
+			class="menu-btn btn preset-outlined-surface-500"
 			type="button"
 			aria-expanded={menuOpen}
 			aria-controls="docs-nav"
@@ -87,6 +90,7 @@
 			<label class="skip" for="docs-search">Search docs</label>
 			<input
 				id="docs-search"
+				class="input"
 				type="search"
 				placeholder="Search docs"
 				bind:value={query}
@@ -94,7 +98,10 @@
 				oninput={ensureIndex}
 			/>
 			{#if results.length > 0}
-				<div class="search-results" role="listbox">
+				<div
+					class="search-results card border border-surface-200-800 bg-surface-100-900"
+					role="listbox"
+				>
 					{#each results as result (result.href)}
 						<a href={resolve(result.href as `/${string}`)} onclick={closeMenu}>
 							{result.title}
@@ -105,20 +112,31 @@
 			{/if}
 		</div>
 		<div class="top-actions">
-			<button class="icon-btn" type="button" onclick={toggleMode} aria-label="Toggle color mode">
+			<button
+				class="btn preset-outlined-surface-500"
+				type="button"
+				onclick={toggleMode}
+				aria-label="Toggle color mode"
+			>
 				<span class="mode-light">Dark</span>
 				<span class="mode-dark">Light</span>
 			</button>
-			<a class="icon-btn" href="https://github.com/QAStudio-Dev/review">GitHub</a>
+			<a class="btn preset-outlined-surface-500" href="https://github.com/QAStudio-Dev/review"
+				>GitHub</a
+			>
 		</div>
 	</header>
 
 	<div class="frame">
-		<aside id="docs-nav" class={['sidebar', { open: menuOpen }]}>
+		<aside
+			id="docs-nav"
+			class={['sidebar', 'border-r border-surface-200-800 bg-surface-50-950', { open: menuOpen }]}
+		>
 			<nav aria-label="Documentation">
 				{#each data.nav as item (item.href)}
 					<a
 						href={resolve(item.href as `/${string}`)}
+						class={currentPath === item.href ? 'preset-tonal-primary' : undefined}
 						aria-current={currentPath === item.href ? 'page' : undefined}
 						onclick={closeMenu}
 					>
@@ -132,12 +150,12 @@
 		</main>
 	</div>
 
-	<footer class="footer">
+	<footer class="footer border-t border-surface-200-800 text-surface-600-400">
 		<span>QA Studio Review · MIT</span>
 		<span>
-			<a href="https://qastudio.dev">qastudio.dev</a> <!-- pragma: allowlist secret -->
+			<a class="qa-link" href="https://qastudio.dev">qastudio.dev</a> <!-- pragma: allowlist secret -->
 			·
-			<a href="https://github.com/QAStudio-Dev/review/releases">Releases</a>
+			<a class="qa-link" href="https://github.com/QAStudio-Dev/review/releases">Releases</a>
 		</span>
 	</footer>
 </div>

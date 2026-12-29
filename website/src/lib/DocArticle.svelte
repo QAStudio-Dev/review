@@ -14,7 +14,7 @@
 			pre.replaceWith(wrap);
 			const button = document.createElement('button');
 			button.type = 'button';
-			button.className = 'copy-btn';
+			button.className = 'copy-btn btn btn-sm preset-outlined-surface-500';
 			button.textContent = 'Copy';
 			const onClick = async () => {
 				const text = pre.textContent ?? '';
@@ -39,14 +39,16 @@
 	};
 </script>
 
-<article class="article" {@attach enhanceCodeBlocks}>
+<article class="article prose prose-lg max-w-none dark:prose-invert" {@attach enhanceCodeBlocks}>
 	<!-- First-party Markdown from this repository, rendered at prerender time. -->
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 	{@html page.html}
-	<p class="page-meta">
-		<a href={`https://github.com/QAStudio-Dev/review/blob/main/${page.sourceFile}`}
+	<p class="page-meta not-prose">
+		<a
+			class="qa-link"
+			href={`https://github.com/QAStudio-Dev/review/blob/main/${page.sourceFile}`}
 			>Edit this page on GitHub</a
 		>
-		<a href="https://qastudio.dev">QA Studio</a> <!-- pragma: allowlist secret -->
+		<a class="qa-link" href="https://qastudio.dev">QA Studio</a> <!-- pragma: allowlist secret -->
 	</p>
 </article>
