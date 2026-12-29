@@ -38,6 +38,8 @@
 /* Inline code styling */
 .prose :not(pre) > code {
 	@apply rounded bg-surface-200-800 px-1.5 py-0.5 font-mono text-sm;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 /* Typography plugin adds decorative backticks; docs already wrap code in <code>. */
